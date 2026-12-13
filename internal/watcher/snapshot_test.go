@@ -240,6 +240,9 @@ func TestTakeSnapshotBaseOverride(t *testing.T) {
 // (the case where `git diff HEAD` would rewrite the index), and that the
 // temporary index is deleted.
 func TestSnapshotLeavesRepoUntouched(t *testing.T) {
+	// A private temp folder, so snapshots that other packages' tests take
+	// at the same time cannot look like leftovers.
+	t.Setenv("TMPDIR", filepath.Dir(t.TempDir())) // this test's own base folder, which holds its repo too
 	r, a, _ := scenario(t)
 	ctx := context.Background()
 
