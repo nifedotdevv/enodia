@@ -33,6 +33,15 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Nothing waits on a check or a reader.** The coordinator never runs a merge check itself, so file events, snapshots and worktree changes carry on during a slow check. Results go through an outbox that never blocks: a slow reader gets fewer, newer results (latest state wins), never a stalled engine.
 - **Watch limits are errors, never a reason to poll.** `Engine.Run` returns an error wrapping `ErrWatchLimit` that says how to raise the limit.
 
+## Daemon: `internal/daemon`
+
+- **One daemon per repository**, keyed by a hash of the shared `.git` folder, guarded by an flock on `<key>.lock`. The kernel drops a crashed daemon's lock, so a socket file found while holding the lock is stale and is removed.
+- **Files outside the repository.** Socket and lock in `$XDG_RUNTIME_DIR/enodia/` (fallback: a 0700 `enodia-<uid>` folder in the system temp folder); log in `$XDG_STATE_HOME/enodia/<key>/`. Folders 0700, socket 0600; a folder owned by another user is refused.
+- **Only this user.** On Linux every connection's peer user ID is checked (`SO_PEERCRED`). Never add a network listener.
+- **Answer from memory.** A store drains every engine result at once (so the engine never waits) and requests are answered from it alone: no git on the request path. Status must stay under 50 ms.
+- **Protocol: JSON lines with a version field `v`.** Add request types and fields without bumping `v`: both sides ignore unknown fields, a new type carries its arguments and answer in a field named after it, and an unknown type gets `unknown_type`. Bump `v` only for a change old clients cannot ignore.
+- **Background work runs at nice 10** (`daemon.LowerPriority`, which on Linux sets every thread).
+
 ## Tests
 
 - Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.

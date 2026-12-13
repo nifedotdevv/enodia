@@ -2,15 +2,28 @@ package main
 
 import (
 	"bytes"
-	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
-	"sync"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/nifedotdevv/enodia/internal/daemon"
 	"github.com/nifedotdevv/enodia/internal/gittest"
 )
 
+// TestMain lets the end-to-end test run this test binary as enodia: `up`
+// re-executes itself to start the background daemon.
+func TestMain(m *testing.M) {
+	if os.Getenv("ENODIA_TEST_MAIN") == "1" {
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// TestRunExitCodes covers usage errors, which return before any git runs.
 func TestRunExitCodes(t *testing.T) {
 	tests := []struct {
 		args []string
@@ -20,19 +33,22 @@ func TestRunExitCodes(t *testing.T) {
 		{[]string{"help"}, 0},
 		{[]string{}, 2},
 		{[]string{"bogus"}, 2},
+		{[]string{"watch"}, 2},
 		{[]string{"init"}, 1},
-		{[]string{"up"}, 1},
-		{[]string{"status"}, 1},
 		{[]string{"claim", "main.go"}, 1},
 		{[]string{"install", "claude-code"}, 1},
 		{[]string{"claim"}, 2},
-		{[]string{"watch", "extra"}, 2},
+		{[]string{"up", "--bogus"}, 2},
+		{[]string{"up", "extra"}, 2},
+		{[]string{"down", "extra"}, 2},
+		{[]string{"status", "--bogus"}, 2},
+		{[]string{"status", "extra"}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			if got := run(tt.args, &out, &errOut); got != tt.want {
-				t.Errorf("run(%v) = %d, want %d", tt.args, got, tt.want)
+				t.Errorf("run(%v) = %d, want %d; stderr: %s", tt.args, got, tt.want, errOut.String())
 			}
 		})
 	}
@@ -46,73 +62,215 @@ func TestVersionOutput(t *testing.T) {
 	}
 }
 
-// syncBuffer is a bytes.Buffer safe for one writer and one reader.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+// isolate points the daemon's runtime and state folders at temp folders.
+func isolate(t *testing.T) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "enodia-cli-") // short: the socket path has a length limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(dir, "run"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 }
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
-// TestWatch runs the watch command against a throwaway repository: it
-// prints a line per result and exits 0 when cancelled.
-func TestWatch(t *testing.T) {
-	gittest.Slow(t)
-	r := gittest.NewRepo(t)
-	a := r.AddWorktree("agent-a", "feat/a")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var out, errOut syncBuffer
-	code := make(chan int, 1)
-	go func() { code <- watch(ctx, r.Git(), r.Dir, &out, &errOut) }()
-
-	waitFor := func(what string) {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for !strings.Contains(out.String(), what) {
-			if time.Now().After(deadline) {
-				t.Fatalf("output never contained %q:\n%s\nstderr:\n%s", what, out.String(), errOut.String())
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
-	waitFor("updated feat/a: 0 changed")
-	r.Write(a, "hello.go", "package hello\n")
-	waitFor("updated feat/a: 1 changed (A hello.go)")
-
-	cancel()
-	select {
-	case c := <-code:
-		if c != 0 {
-			t.Fatalf("exit code %d after cancel, want 0; stderr: %s", c, errOut.String())
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("watch did not stop after cancel")
-	}
-	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		if !strings.Contains(line, " | overlaps: ") {
-			t.Errorf("unexpected line: %q", line)
-		}
-	}
-	if !strings.Contains(errOut.String(), "watching "+r.Dir) {
-		t.Errorf("stderr should say what is watched: %q", errOut.String())
-	}
-}
-
-func TestWatchOutsideRepo(t *testing.T) {
-	env := gittest.NewEnv(t)
+func testCLI(r *gittest.Repo) (*cli, *bytes.Buffer, *bytes.Buffer) {
 	var out, errOut bytes.Buffer
-	if c := watch(context.Background(), env.Git(), t.TempDir(), &out, &errOut); c != 1 {
-		t.Fatalf("exit code %d outside a repository, want 1", c)
+	return &cli{git: r.Git(), dir: r.Dir, stdout: &out, stderr: &errOut}, &out, &errOut
+}
+
+func TestNoDaemon(t *testing.T) {
+	isolate(t)
+	r := gittest.NewRepo(t)
+
+	c, out, errOut := testCLI(r)
+	if code := c.status(nil); code != exitNotRunning {
+		t.Fatalf("status exit %d, want %d", code, exitNotRunning)
+	}
+	if got := errOut.String(); !strings.Contains(got, "not running for "+r.Dir) || !strings.Contains(got, "enodia up") {
+		t.Errorf("status should say no daemon runs and suggest enodia up: %q", got)
+	}
+	if out.Len() != 0 {
+		t.Errorf("nothing should go to stdout: %q", out)
+	}
+
+	c, out, _ = testCLI(r)
+	if code := c.down(nil); code != 0 || !strings.Contains(out.String(), "not running") {
+		t.Errorf("down with no daemon: exit %d, %q", code, out)
+	}
+
+	c, _, errOut = testCLI(r)
+	c.dir = t.TempDir() // not a repository
+	if code := c.status(nil); code != 1 || !strings.Contains(errOut.String(), "not inside a git repository") {
+		t.Errorf("status outside a repository: exit %d, %q", code, errOut)
+	}
+}
+
+func TestPrintStatus(t *testing.T) {
+	now := time.Date(2026, 12, 13, 15, 10, 0, 0, time.Local)
+	at := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	a := daemon.AgentRef{ID: "/w/pay", Name: "feat/payments"}
+	b := daemon.AgentRef{ID: "/w/bill", Name: "feat/billing-ui"}
+	st := daemon.Status{
+		Repo: "/src/app", Base: "main", Ready: true,
+		Agents: []daemon.AgentStatus{
+			{ID: b.ID, Name: b.Name, Branch: "feat/billing-ui", ChangedFiles: 1, LastChange: at(2 * time.Minute)},
+			{ID: a.ID, Name: a.Name, Branch: "feat/payments", ChangedFiles: 3, LastChange: at(5 * time.Second)},
+			{ID: "/w/c", Name: "c", Detached: true, Error: "snapshot failed:\nfatal: bad"},
+		},
+		Overlaps:  []daemon.OverlapStatus{{File: "shared.go", Agents: []daemon.AgentRef{b, a}}},
+		Conflicts: []daemon.ConflictStatus{{Type: "content", File: "shared.go", A: b, B: a}},
+		Daemon:    daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second)},
+	}
+	var out bytes.Buffer
+	printStatus(&out, st, now)
+	want := `/src/app (base main)
+
+AGENT            BRANCH           CHANGED  LAST CHANGE
+feat/billing-ui  feat/billing-ui  1        15:08:00 (2m ago)
+feat/payments    feat/payments    3        15:09:55 (5s ago)
+c                (detached)       0        -
+  ! c: snapshot failed:\nfatal: bad
+
+Overlaps (1)
+  shared.go  feat/billing-ui, feat/payments
+
+Conflicts (1)
+  content  shared.go  feat/billing-ui x feat/payments
+
+Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
+`
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
+	}
+
+	out.Reset()
+	printStatus(&out, daemon.Status{Repo: "/src/app", Base: "main", Daemon: daemon.DaemonStatus{PID: 1}}, now)
+	for _, s := range []string{"still taking first snapshots", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "no merge checks yet"} {
+		if !strings.Contains(out.String(), s) {
+			t.Errorf("empty status should contain %q:\n%s", s, out.String())
+		}
+	}
+}
+
+// TestUpStatusDown runs the real flow: `up` starts a background daemon in
+// a new session, status shows two agents' conflict, a second `up` says it
+// is running, `down` stops it, and status then says nothing is running.
+func TestUpStatusDown(t *testing.T) {
+	gittest.Slow(t)
+	isolate(t)
+	r := gittest.NewRepo(t)
+	for _, kv := range r.Vars() { // the daemon process inherits the isolated git config
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	t.Setenv("ENODIA_TEST_MAIN", "1")
+	r.Write(r.Dir, "shared.go", "one\ntwo\nthree\n")
+	r.Commit(r.Dir, "base")
+	a, b := r.AddWorktree("agent-a", "feat/a"), r.AddWorktree("agent-b", "feat/b")
+	r.Write(a, "shared.go", "one\nA\nthree\n")
+	r.Write(b, "shared.go", "one\nB\nthree\n")
+
+	c, out, errOut := testCLI(r)
+	if code := c.up(nil); code != 0 {
+		t.Fatalf("up: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if !strings.Contains(out.String(), "running for "+r.Dir) {
+		t.Fatalf("up output: %q", out)
+	}
+	var pid int
+	t.Cleanup(func() { // never leave a daemon behind, even if the test fails
+		if pid > 0 && syscall.Kill(pid, 0) == nil {
+			c, _, _ := testCLI(r)
+			if c.down(nil) != 0 {
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	repo, _ := daemon.FindRepo(t.Context(), r.Git(), r.Dir)
+	paths, _ := daemon.DefaultPaths(repo)
+	p, ok := ping(paths)
+	if !ok {
+		t.Fatal("no daemon answers after up")
+	}
+	pid = p.PID
+	if pid == os.Getpid() {
+		t.Fatal("the daemon runs in the test process, not in the background")
+	}
+	if pgid, _ := syscall.Getpgid(pid); pgid != pid { // setsid makes it a session and group leader
+		t.Errorf("daemon process group %d, want its own (%d): not detached", pgid, pid)
+	}
+
+	// The conflict shows up, and --check reports it.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c, out, _ = testCLI(r)
+		code := c.status([]string{"--check"})
+		if code == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status --check never reported the conflict; last exit %d:\n%s", code, out)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, s := range []string{"feat/a", "feat/b", "Overlaps (1)", "Conflicts (1)", "content  shared.go  feat/a x feat/b", "Daemon: pid"} {
+		if !strings.Contains(out.String(), s) {
+			t.Errorf("status should contain %q:\n%s", s, out)
+		}
+	}
+	c, out, _ = testCLI(r)
+	if code := c.status([]string{"--json"}); code != 0 {
+		t.Fatalf("status --json: exit %d", code)
+	}
+	var st daemon.Status
+	if err := json.Unmarshal(out.Bytes(), &st); err != nil || len(st.Conflicts) != 1 || st.Conflicts[0].Type != "content" || st.Daemon.PID != pid {
+		t.Fatalf("status --json: %v\n%s", err, out)
+	}
+
+	c, out, _ = testCLI(r)
+	if code := c.up(nil); code != 0 || !strings.Contains(out.String(), "already running") {
+		t.Errorf("second up: exit %d, %q", code, out)
+	}
+
+	c, out, errOut = testCLI(r)
+	if code := c.down(nil); code != 0 || !strings.Contains(out.String(), "stopped") {
+		t.Fatalf("down: exit %d, %q %q", code, out, errOut)
+	}
+	// down returns once the socket and lock are gone; the process exits
+	// just after. Here the test process is its parent, so reap it.
+	exited := false
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var ws syscall.WaitStatus
+		if wpid, err := syscall.Wait4(pid, &ws, syscall.WNOHANG, nil); wpid == pid || err != nil {
+			exited = true
+			if wpid == pid && ws.ExitStatus() != 0 {
+				t.Errorf("daemon exited with status %d", ws.ExitStatus())
+			}
+			break
+		}
+	}
+	if !exited {
+		t.Errorf("daemon pid %d still running after down", pid)
+	}
+	c, _, _ = testCLI(r)
+	if code := c.status(nil); code != exitNotRunning {
+		t.Errorf("status after down: exit %d, want %d", code, exitNotRunning)
+	}
+
+	log, err := os.ReadFile(paths.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"enodia: watching " + r.Dir, "conflicts: feat/a x feat/b: shared.go (content)", "enodia: stopped"} {
+		if !strings.Contains(string(log), s) {
+			t.Errorf("log should contain %q:\n%s", s, log)
+		}
+	}
+	if strings.Contains(string(log), "DATA RACE") {
+		t.Errorf("the daemon process reported a data race:\n%s", log)
+	}
+	if info, err := os.Stat(paths.Log); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("log mode: %v %v", info.Mode(), err)
 	}
 }

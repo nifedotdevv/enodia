@@ -1,0 +1,164 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/nifedotdevv/enodia/internal/daemon"
+)
+
+func (c *cli) status(args []string) int {
+	var asJSON, check bool
+	if !c.flags("status", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&asJSON, "json", false, "print JSON, for scripts")
+		fs.BoolVar(&check, "check", false, "exit 1 if any conflicts exist")
+	}) {
+		return 2
+	}
+	repo, paths, ok := c.locate(context.Background())
+	if !ok {
+		return 1
+	}
+	cl, err := daemon.Dial(paths.Socket, dialTimeout)
+	if errors.Is(err, daemon.ErrNotRunning) {
+		fmt.Fprintf(c.stderr, "enodia is not running for %s.\nStart it with: enodia up\n", repo.Root)
+		return exitNotRunning
+	}
+	if err != nil {
+		fmt.Fprintf(c.stderr, "enodia: %v\n", err)
+		return 1
+	}
+	defer cl.Close()
+	st, err := cl.Status()
+	if err != nil {
+		fmt.Fprintf(c.stderr, "enodia: %v\n", err)
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(c.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(st); err != nil {
+			return 1
+		}
+	} else {
+		printStatus(c.stdout, st, time.Now())
+	}
+	if check && len(st.Conflicts) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// printStatus writes the human view: agents, overlaps, conflicts, then
+// one line on the daemon's health.
+func printStatus(w io.Writer, st daemon.Status, now time.Time) {
+	header := fmt.Sprintf("%s (base %s)", clean(st.Repo), clean(st.Base))
+	if !st.Ready {
+		header += ", still taking first snapshots"
+	}
+	fmt.Fprintln(w, header)
+	fmt.Fprintln(w)
+
+	if len(st.Agents) == 0 {
+		fmt.Fprintln(w, "No agents. Each agent works in its own worktree, for example:")
+		fmt.Fprintln(w, "  git worktree add -b feat/x ../x")
+	} else {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "AGENT\tBRANCH\tCHANGED\tLAST CHANGE")
+		for _, a := range st.Agents {
+			branch := clean(a.Branch)
+			if a.Detached {
+				branch = "(detached)"
+			}
+			last := "-"
+			if a.LastChange != nil {
+				last = when(*a.LastChange, now)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\n", clean(a.Name), branch, a.ChangedFiles, last)
+		}
+		tw.Flush()
+		for _, a := range st.Agents {
+			if a.Error != "" {
+				fmt.Fprintf(w, "  ! %s: %s\n", clean(a.Name), clean(a.Error))
+			}
+		}
+	}
+	fmt.Fprintln(w)
+
+	if len(st.Overlaps) == 0 {
+		fmt.Fprintln(w, "Overlaps: none")
+	} else {
+		fmt.Fprintf(w, "Overlaps (%d)\n", len(st.Overlaps))
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, o := range st.Overlaps {
+			names := make([]string, len(o.Agents))
+			for i, a := range o.Agents {
+				names[i] = clean(a.Name)
+			}
+			fmt.Fprintf(tw, "  %s\t%s\n", clean(o.File), strings.Join(names, ", "))
+		}
+		tw.Flush()
+	}
+	fmt.Fprintln(w)
+
+	if len(st.Conflicts) == 0 {
+		fmt.Fprintln(w, "Conflicts: none")
+	} else {
+		fmt.Fprintf(w, "Conflicts (%d)\n", len(st.Conflicts))
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, cf := range st.Conflicts {
+			fmt.Fprintf(tw, "  %s\t%s\t%s x %s\n", clean(cf.Type), clean(cf.File), clean(cf.A.Name), clean(cf.B.Name))
+		}
+		tw.Flush()
+	}
+	fmt.Fprintln(w)
+
+	d := st.Daemon
+	health := fmt.Sprintf("Daemon: pid %d, up %s", d.PID, (time.Duration(d.UptimeSeconds) * time.Second).String())
+	if d.LastCheck != nil {
+		health += ", last check " + when(*d.LastCheck, now)
+	} else {
+		health += ", no merge checks yet"
+	}
+	if d.LastError != "" {
+		health += ", last error: " + clean(d.LastError)
+	}
+	fmt.Fprintln(w, health)
+}
+
+// when shows a time as a clock time and how long ago it was.
+func when(t, now time.Time) string {
+	t = t.Local()
+	clock := t.Format("15:04:05")
+	if y, m, d := t.Date(); y != now.Local().Year() || m != now.Local().Month() || d != now.Local().Day() {
+		clock = t.Format("Jan 2 15:04")
+	}
+	return clock + " (" + ago(now.Sub(t)) + ")"
+}
+
+func ago(d time.Duration) string {
+	switch {
+	case d < 5*time.Second:
+		return "just now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d/time.Minute))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
+}
+
+// clean escapes characters that would break the layout, such as a
+// newline in a file name.
+func clean(s string) string {
+	return strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(s)
+}

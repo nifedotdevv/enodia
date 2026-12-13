@@ -7,12 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
-	"github.com/nifedotdevv/enodia/internal/watcher"
 )
 
 const version = "0.0.1-dev"
@@ -24,19 +21,38 @@ Usage:
 
 Commands:
   init               set up Enodia storage in this repository
-  up                 start the daemon
-  status             show agents, branches, claims and conflicts
+  up                 start the daemon for this repository in the background
+    --foreground       run attached instead, printing each result; Ctrl-C stops
+  down               stop the daemon for this repository
+  status             show agents, overlaps and conflicts
+    --json             print JSON, for scripts
+    --check            exit 1 if any conflicts exist
   claim <path>       claim a file for the current agent
   install <harness>  install hooks and MCP config for a harness
   doctor             check that this machine and repository are ready
-  watch              (temporary, for testing) watch agents in the foreground
-                     and print each result as one line; Ctrl-C stops it
   version            print the version
   help               show this help
+
+Exit codes: 0 ok, 1 failure (or conflicts with status --check),
+2 usage error, 3 no daemon running for this repository.
+
+Settings, read from git config when the daemon starts:
+  enodia.base                 branch agents start from (default: main)
+  enodia.includeBaseWorktree  count a worktree on the base branch as an agent (default: false)
 `
+
+// exitNotRunning: status found no daemon for the repository.
+const exitNotRunning = 3
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// cli is one command invocation: where it runs and where it writes.
+type cli struct {
+	git            *gitx.Git
+	dir            string // a folder in the repository; "." from main
+	stdout, stderr io.Writer
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -44,6 +60,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
+	c := &cli{git: gitx.New(), dir: ".", stdout: stdout, stderr: stderr}
 	switch cmd := args[0]; cmd {
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
@@ -53,21 +70,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "doctor":
 		return doctor(stdout)
-	case "watch":
-		if len(args) > 1 {
-			fmt.Fprintf(stderr, "enodia watch: takes no arguments\n\n%s", usage)
-			return 2
-		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return watch(ctx, gitx.New(), ".", stdout, stderr)
+	case "up":
+		return c.up(args[1:])
+	case "down":
+		return c.down(args[1:])
+	case "status":
+		return c.status(args[1:])
 	case "claim", "install":
 		if len(args) < 2 {
 			fmt.Fprintf(stderr, "enodia %s: missing argument\n\n%s", cmd, usage)
 			return 2
 		}
 		return notImplemented(cmd, stderr)
-	case "init", "up", "status":
+	case "init":
 		return notImplemented(cmd, stderr)
 	default:
 		fmt.Fprintf(stderr, "enodia: unknown command %q\n\n%s", cmd, usage)
@@ -107,32 +122,6 @@ func doctor(stdout io.Writer) int {
 	}
 
 	if !ok {
-		return 1
-	}
-	return 0
-}
-
-// watch runs the watcher engine on the repository containing dir until ctx
-// is cancelled, printing each result as one line. It is a temporary debug
-// command; the daemon replaces it.
-func watch(ctx context.Context, g *gitx.Git, dir string, stdout, stderr io.Writer) int {
-	top, err := g.Run(ctx, dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		fmt.Fprintln(stderr, "enodia watch: not inside a git repository")
-		return 1
-	}
-	cfg := watcher.Config{}
-	fmt.Fprintf(stderr, "enodia watch: watching %s (base %s); press Ctrl-C to stop\n",
-		strings.TrimSpace(string(top)), cfg.BaseBranch())
-
-	e := watcher.NewEngine(g, dir, cfg)
-	errc := make(chan error, 1)
-	go func() { errc <- e.Run(ctx) }()
-	for r := range e.Results() {
-		fmt.Fprintln(stdout, r.String())
-	}
-	if err := <-errc; err != nil {
-		fmt.Fprintf(stderr, "enodia watch: %v\n", err)
 		return 1
 	}
 	return 0

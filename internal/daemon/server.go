@@ -79,7 +79,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	logger := log.New(io.Discard, "", 0)
 	if opts.Log != nil {
-		logger = log.New(opts.Log, "enodia: ", log.LstdFlags)
+		logger = log.New(opts.Log, "enodia: ", log.LstdFlags|log.Lmsgprefix)
 	}
 
 	repo, err := FindRepo(ctx, opts.Git, opts.Dir)
