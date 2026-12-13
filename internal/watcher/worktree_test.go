@@ -67,20 +67,80 @@ func TestParseWorktreeList(t *testing.T) {
 	}
 }
 
-func TestAgentID(t *testing.T) {
+func TestNameAgents(t *testing.T) {
 	tests := []struct {
-		wt   Worktree
-		want string
+		name  string
+		wts   []Worktree
+		names []string
 	}{
-		{Worktree{Path: "/r", Branch: "refs/heads/main"}, "main"},
-		{Worktree{Path: "/wt/a", Branch: "refs/heads/feat/payments"}, "feat/payments"},
-		{Worktree{Path: "/wt/scratch", Detached: true}, "scratch"},
-		{Worktree{Path: "/wt/odd", Branch: "refs/remotes/x"}, "refs/remotes/x"},
+		{"branch names", []Worktree{
+			{Path: "/r", Branch: "refs/heads/main"},
+			{Path: "/wt/a", Branch: "refs/heads/feat/payments"},
+		}, []string{"main", "feat/payments"}},
+		{"detached uses the folder name", []Worktree{
+			{Path: "/wt/scratch/", Detached: true},
+		}, []string{"scratch"}},
+		{"non-branch ref kept whole", []Worktree{
+			{Path: "/wt/odd", Branch: "refs/remotes/x"},
+		}, []string{"refs/remotes/x"}},
+		{"same folder name: enough path to tell apart", []Worktree{
+			{Path: "/tmp/one/scratch", Detached: true},
+			{Path: "/tmp/two/scratch", Detached: true},
+			{Path: "/wt/feat", Branch: "refs/heads/feat/a"},
+		}, []string{"scratch (one/scratch)", "scratch (two/scratch)", "feat/a"}},
+		{"branch name collides with a folder name", []Worktree{
+			{Path: "/wt/agent-a", Branch: "refs/heads/fix"},
+			{Path: "/wt/fix", Detached: true},
+		}, []string{"fix (agent-a)", "fix (fix)"}},
+		{"deep common suffix", []Worktree{
+			{Path: "/a/x/y/scratch", Detached: true},
+			{Path: "/b/x/y/scratch", Detached: true},
+		}, []string{"scratch (a/x/y/scratch)", "scratch (b/x/y/scratch)"}},
 	}
 	for _, tt := range tests {
-		if got := tt.wt.AgentID(); got != tt.want {
-			t.Errorf("AgentID(%+v) = %q, want %q", tt.wt, got, tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			agents := NameAgents(tt.wts)
+			var names []string
+			for i, a := range agents {
+				names = append(names, a.Name)
+				if a.ID != filepath.Clean(tt.wts[i].Path) {
+					t.Errorf("[%d] ID = %q, want the cleaned path", i, a.ID)
+				}
+			}
+			if !reflect.DeepEqual(names, tt.names) {
+				t.Fatalf("names = %q, want %q", names, tt.names)
+			}
+		})
+	}
+}
+
+// TestSameFolderNameAgents uses real worktrees: two detached worktrees in
+// folders both called "scratch" get distinct IDs and display names.
+func TestSameFolderNameAgents(t *testing.T) {
+	r := gittest.NewRepo(t)
+	one := r.AddWorktree("one/scratch", "tmp-1")
+	two := r.AddWorktree("two/scratch", "tmp-2")
+	r.Run(one, "checkout", "-q", "--detach")
+	r.Run(two, "checkout", "-q", "--detach")
+
+	wts, err := DiscoverWorktrees(context.Background(), r.Git(), r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := Agents(wts, Config{})
+	if len(agents) != 2 {
+		t.Fatalf("got %d agents, want 2: %+v", len(agents), agents)
+	}
+	if agents[0].ID == agents[1].ID {
+		t.Fatalf("agents share an ID: %q", agents[0].ID)
+	}
+	for i, dir := range []string{one, two} {
+		if !samePath(t, agents[i].ID, dir) {
+			t.Errorf("[%d] ID = %q, want %q", i, agents[i].ID, dir)
 		}
+	}
+	if want := []string{"scratch (one/scratch)", "scratch (two/scratch)"}; agents[0].Name != want[0] || agents[1].Name != want[1] {
+		t.Errorf("names = %q, %q, want %q", agents[0].Name, agents[1].Name, want)
 	}
 }
 
@@ -99,9 +159,9 @@ func TestDiscoverWorktrees(t *testing.T) {
 	}
 	head := r.Run(r.Dir, "rev-parse", "HEAD")
 	want := []struct {
-		path, agent string
-		detached    bool
-		locked      bool
+		path, name string
+		detached   bool
+		locked     bool
 	}{
 		{r.Dir, "main", false, false},
 		{a, "feat/payments", false, false},
@@ -116,9 +176,9 @@ func TestDiscoverWorktrees(t *testing.T) {
 		if !samePath(t, got.Path, w.path) {
 			t.Errorf("[%d] path = %q, want %q", i, got.Path, w.path)
 		}
-		if got.AgentID() != w.agent || got.Detached != w.detached || got.Locked != w.locked {
-			t.Errorf("[%d] = %+v (agent %q), want agent %q detached=%v locked=%v",
-				i, got, got.AgentID(), w.agent, w.detached, w.locked)
+		if got.shortName() != w.name || got.Detached != w.detached || got.Locked != w.locked {
+			t.Errorf("[%d] = %+v (name %q), want name %q detached=%v locked=%v",
+				i, got, got.shortName(), w.name, w.detached, w.locked)
 		}
 		if got.Head != head {
 			t.Errorf("[%d] HEAD = %q, want %q", i, got.Head, head)
@@ -132,8 +192,8 @@ func TestDiscoverWorktrees(t *testing.T) {
 	}
 
 	var agents []string
-	for _, w := range Agents(wts, Config{}) {
-		agents = append(agents, w.AgentID())
+	for _, ag := range Agents(wts, Config{}) {
+		agents = append(agents, ag.Name)
 	}
 	if want := []string{"feat/payments", "feat/billing-ui", "scratch"}; !reflect.DeepEqual(agents, want) {
 		t.Errorf("Agents = %q, want %q (main worktree left out)", agents, want)
@@ -153,7 +213,7 @@ func TestDiscoverPrunable(t *testing.T) {
 		t.Fatalf("want the deleted worktree marked prunable, got %+v", wts)
 	}
 	agents := Agents(wts, Config{IncludeBaseWorktree: true})
-	if len(agents) != 1 || agents[0].AgentID() != "main" {
+	if len(agents) != 1 || agents[0].Name != "main" {
 		t.Fatalf("Agents = %+v, want only main", agents)
 	}
 }
@@ -181,8 +241,8 @@ func TestAgentsBaseExclusion(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, w := range Agents(wts, tt.cfg) {
-				got = append(got, w.AgentID())
+			for _, a := range Agents(wts, tt.cfg) {
+				got = append(got, a.Name)
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("Agents = %q, want %q", got, tt.want)

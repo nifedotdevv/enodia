@@ -52,8 +52,7 @@ func (c FileChange) String() string {
 
 // Snapshot is the state of one agent's worktree at one moment.
 type Snapshot struct {
-	Agent     string       // agent ID (see Worktree.AgentID)
-	Worktree  string       // worktree folder
+	Agent     Agent        // whose worktree this is
 	Head      string       // commit checked out
 	Base      string       // base branch compared against
 	MergeBase string       // merge-base of Base and Head
@@ -78,7 +77,7 @@ func (s Snapshot) Paths() []string {
 	return out
 }
 
-// TakeSnapshot captures a worktree's current state and its changes since it
+// TakeSnapshot captures an agent's worktree's current state and its changes since it
 // branched from base (DefaultBase if empty).
 //
 // It first writes the full working state (committed, staged, unstaged and
@@ -87,29 +86,30 @@ func (s Snapshot) Paths() []string {
 // worktree's real index, its files or any ref. A plain `git diff HEAD`
 // would not do: it rewrites the real index to refresh file timestamps and
 // takes index.lock, which can make an agent's own git commands fail.
-func TakeSnapshot(ctx context.Context, g *gitx.Git, wt Worktree, base string) (Snapshot, error) {
+func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snapshot, error) {
 	if base == "" {
 		base = DefaultBase
 	}
-	s := Snapshot{Agent: wt.AgentID(), Worktree: wt.Path, Base: base}
+	s := Snapshot{Agent: a, Base: base}
+	dir := a.Worktree.Path
 
-	head, err := revParse(ctx, g, wt.Path, "HEAD^{commit}")
+	head, err := revParse(ctx, g, dir, "HEAD^{commit}")
 	if err != nil {
 		return Snapshot{}, err
 	}
 	s.Head = head
 
-	out, err := g.Run(ctx, wt.Path, "merge-base", base, head)
+	out, err := g.Run(ctx, dir, "merge-base", base, head)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("finding where %s branched from %s: %w", s.Agent, base, err)
+		return Snapshot{}, fmt.Errorf("finding where %s branched from %s: %w", a.Name, base, err)
 	}
 	s.MergeBase = strings.TrimSpace(string(out))
 
-	if s.Tree, err = SnapshotTree(ctx, g, wt.Path); err != nil {
+	if s.Tree, err = SnapshotTree(ctx, g, dir); err != nil {
 		return Snapshot{}, err
 	}
 
-	out, err = g.Run(ctx, wt.Path, "diff", "--name-status", "-z", "-M",
+	out, err = g.Run(ctx, dir, "diff", "--name-status", "-z", "-M",
 		"--no-ext-diff", "--no-relative", s.MergeBase, s.Tree)
 	if err != nil {
 		return Snapshot{}, err

@@ -143,7 +143,7 @@ func TestTakeSnapshot(t *testing.T) {
 	ctx := context.Background()
 	g := r.Git()
 
-	s, err := TakeSnapshot(ctx, g, Worktree{Path: a, Branch: "refs/heads/feat/a"}, "")
+	s, err := TakeSnapshot(ctx, g, agentAt(a, "feat/a"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +163,8 @@ func TestTakeSnapshot(t *testing.T) {
 		t.Fatalf("changes:\n got  %v\n want %v", s.Changes, want)
 	}
 
-	if s.Agent != "feat/a" || s.Base != DefaultBase {
-		t.Errorf("agent/base = %q/%q, want feat/a/main", s.Agent, s.Base)
+	if s.Agent.Name != "feat/a" || s.Agent.ID != a || s.Base != DefaultBase {
+		t.Errorf("agent/base = %+v/%q, want feat/a at %s on main", s.Agent, s.Base, a)
 	}
 	if got := r.Run(a, "rev-parse", "HEAD"); s.Head != got {
 		t.Errorf("Head = %s, want %s", s.Head, got)
@@ -190,7 +190,7 @@ func TestTakeSnapshot(t *testing.T) {
 	}
 
 	// An agent with no work has no changes, and its tree is HEAD's tree.
-	sb, err := TakeSnapshot(ctx, g, Worktree{Path: b, Branch: "refs/heads/feat/b"}, "main")
+	sb, err := TakeSnapshot(ctx, g, agentAt(b, "feat/b"), "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestTakeSnapshotBaseOverride(t *testing.T) {
 	r.Run(a, "branch", "checkpoint")
 	r.Write(a, "second.txt", "2\n")
 	r.Commit(a, "second")
-	wt := Worktree{Path: a, Branch: "refs/heads/feat/a"}
+	wt := agentAt(a, "feat/a")
 	ctx := context.Background()
 
 	for _, tt := range []struct {
@@ -256,7 +256,7 @@ func TestSnapshotLeavesRepoUntouched(t *testing.T) {
 	tempsBefore := snapTemps(t)
 
 	for i := 0; i < 3; i++ {
-		if _, err := TakeSnapshot(ctx, r.Git(), Worktree{Path: a, Branch: "refs/heads/feat/a"}, ""); err != nil {
+		if _, err := TakeSnapshot(ctx, r.Git(), agentAt(a, "feat/a"), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -292,6 +292,11 @@ func TestSnapshotTreeUnbornHead(t *testing.T) {
 	if _, err := SnapshotTree(context.Background(), env.Git(), dir); err == nil {
 		t.Fatal("want an error for a repository with no commits")
 	}
+}
+
+// agentAt names a single agent on a branch, as Agents would.
+func agentAt(dir, branch string) Agent {
+	return NameAgents([]Worktree{{Path: dir, Branch: "refs/heads/" + branch}})[0]
 }
 
 func containsLine(lines, want string) bool {
