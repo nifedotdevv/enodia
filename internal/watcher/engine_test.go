@@ -152,6 +152,12 @@ func (h *harness) waitFor(from int, timeout time.Duration, what string, match fu
 	}
 }
 
+func (h *harness) resultsSince(from int) []Result {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]Result(nil), h.results[from:]...)
+}
+
 func (h *harness) dump() string {
 	var b strings.Builder
 	h.snapshots.Range(func(k, v any) bool {
@@ -418,7 +424,7 @@ func TestEngineReportsConflicts(t *testing.T) {
 	from = h.mark()
 	r.Write(b, "shared.go", lines12(map[int]string{4: "A's line four"}))
 	h.waitFor(from, 4*time.Second, "with the conflict cleared", func(res Result) bool {
-		return res.Kind == ResultUpdated && res.Agent.Name == "feat/b" && len(res.Conflicts) == 0
+		return res.Kind == ResultChecked && len(res.Conflicts) == 0
 	})
 }
 
@@ -454,6 +460,11 @@ func TestEngineChecksOnlyWhatChanged(t *testing.T) {
 		from := h.mark()
 		s.edit()
 		h.waitFor(from, 3*time.Second, "for "+s.name, updatedWith(s.agent, s.why))
+		if s.wantChecks {
+			h.waitFor(from, 3*time.Second, "for the check after "+s.name, func(res Result) bool { return res.Kind == ResultChecked })
+		} else {
+			time.Sleep(300 * time.Millisecond) // a check, if queued, would have started
+		}
 		if got := h.checks.Load() - before; (got > 0) != s.wantChecks {
 			t.Errorf("%s: %d merge checks, want any=%v", s.name, got, s.wantChecks)
 		}
@@ -564,5 +575,168 @@ func TestEngineRunTwice(t *testing.T) {
 	defer cancel()
 	if err := h.e.Run(ctx); err == nil {
 		t.Fatal("second Run should fail")
+	}
+}
+
+// TestEngineSlowCheckDoesNotBlock: while a merge check runs, file events,
+// snapshots and worktree changes carry on, and a result made stale by an
+// edit during the check is checked again rather than reported.
+func TestEngineSlowCheckDoesNotBlock(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	b := r.AddWorktree("agent-b", "feat/b")
+	c := r.AddWorktree("agent-c", "feat/c")
+	release, started := make(chan struct{}), make(chan struct{}, 1)
+	h := newHarness(t, r, func(e *Engine) {
+		e.WrapCheck(func(next CheckFunc) CheckFunc {
+			return func(ctx context.Context, pairs []overlap.Pair, sides map[string]merge.Side) []merge.PairResult {
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				select { // the first check hangs until released
+				case <-release:
+				case <-ctx.Done():
+				}
+				return next(ctx, pairs, sides)
+			}
+		})
+	})
+	h.settle("feat/a", "feat/b", "feat/c")
+
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
+	r.Write(b, "shared.go", lines12(map[int]string{4: "B"}))
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatalf("the merge check never started:\n%s", h.dump())
+	}
+
+	// The check is stuck. Edits elsewhere are still seen within 2 s...
+	from := h.mark()
+	start := time.Now()
+	r.Write(c, "c.go", "package c\n")
+	h.waitFor(from, 2*time.Second, "for an edit during a slow check", updatedWith("feat/c", "c.go"))
+	t.Logf("edit reported after %s while a check was stuck", time.Since(start).Round(time.Millisecond))
+	// ...a new worktree is found...
+	r.AddWorktree("agent-d", "feat/d")
+	h.waitFor(from, 3*time.Second, "for a worktree added during a slow check", func(res Result) bool {
+		return res.Kind == ResultUpdated && res.Agent.Name == "feat/d"
+	})
+	// ...and B resolves the conflict while the stuck check still uses its old work.
+	r.Write(b, "shared.go", lines12(map[int]string{4: "A"}))
+	r.Write(b, "b-fixed.go", "package b\n") // marks the update that carries the fix
+	h.waitFor(from, 2*time.Second, "for B's fix", updatedWith("feat/b", "b-fixed.go"))
+
+	from = h.mark()
+	close(release)
+	res := h.waitFor(from, 4*time.Second, "for the re-check", func(res Result) bool { return res.Kind == ResultChecked })
+	if len(res.Conflicts) != 0 {
+		t.Fatalf("a stale result was reported: %+v", res.Conflicts)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := h.checks.Load(); n != 2 {
+		t.Errorf("%d merge checks, want 2 (the stale one and the re-check)", n)
+	}
+	if m := h.maxChecks.Load(); m != 1 {
+		t.Errorf("up to %d merge checks ran at once, want 1", m)
+	}
+	for _, got := range h.resultsSince(0) {
+		if len(got.Conflicts) > 0 {
+			t.Errorf("a result reported the stale conflict: %s", got)
+		}
+	}
+}
+
+// TestEngineStalledConsumer: a reader that stops reading never blocks the
+// engine, and when it resumes it gets the latest state, not a backlog.
+func TestEngineStalledConsumer(t *testing.T) {
+	gittest.Slow(t)
+	r := engineRepo(t)
+	dirs := []string{r.AddWorktree("agent-a", "feat/a"), r.AddWorktree("agent-b", "feat/b"), r.AddWorktree("agent-c", "feat/c")}
+	e := NewEngine(r.Git(), r.Dir, Config{})
+	var snaps atomic.Int64
+	snapshot := e.snapshot
+	e.snapshot = func(ctx context.Context, a Agent) (Snapshot, error) {
+		snaps.Add(1)
+		return snapshot(ctx, a)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	defer func() {
+		cancel()
+		for range e.Results() {
+		}
+		if err := <-done; err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+	}()
+
+	// Nobody reads for 3 rounds of edits in every worktree.
+	time.Sleep(time.Second)
+	for round := 1; round <= 3; round++ {
+		before := snaps.Load()
+		for i, d := range dirs {
+			r.Write(d, "shared.go", lines12(map[int]string{round: fmt.Sprint("round ", round, " by ", i)}))
+			r.Write(d, fmt.Sprintf("round%d.go", round), "package x\n")
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for snaps.Load() < before+3 {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: %d of 3 snapshots ran while the reader was stalled: the engine is blocked", round, snaps.Load()-before)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	time.Sleep(time.Second) // let the last checks finish
+	if n := e.out.len(); n > 2*len(dirs)+3 {
+		t.Errorf("%d results queued for a stalled reader, want a few per agent at most", n)
+	}
+
+	// The reader resumes: what it gets ends with the latest state.
+	latest := map[string]Result{}
+	var last Result
+	for {
+		select {
+		case res := <-e.Results():
+			last = res
+			if res.Kind == ResultUpdated {
+				latest[res.Agent.Name] = res
+			}
+			continue
+		case <-time.After(300 * time.Millisecond):
+		}
+		break
+	}
+	for _, name := range []string{"feat/a", "feat/b", "feat/c"} {
+		if !hasChange(latest[name], "round3.go") {
+			t.Errorf("latest result for %s misses the last edit: %s", name, latest[name])
+		}
+	}
+	if len(last.Overlaps) == 0 || len(last.Conflicts) != 3 {
+		t.Errorf("last result should show the shared file and 3 conflicting pairs: %s", last)
+	}
+}
+
+// TestEngineReady: ResultReady comes once, after every agent's first
+// snapshot.
+func TestEngineReady(t *testing.T) {
+	r := engineRepo(t)
+	r.AddWorktree("agent-a", "feat/a")
+	r.AddWorktree("agent-b", "feat/b")
+	h := newHarness(t, r, nil)
+	ready := h.waitFor(0, 5*time.Second, "ready", func(res Result) bool { return res.Kind == ResultReady })
+	seen := map[string]bool{}
+	for _, res := range h.resultsSince(0) {
+		if res.Kind == ResultReady {
+			break
+		}
+		if res.Kind == ResultUpdated {
+			seen[res.Agent.Name] = true
+		}
+	}
+	if !seen["feat/a"] || !seen["feat/b"] {
+		t.Errorf("ready came before every first snapshot: %s\n%s", ready, h.dump())
 	}
 }

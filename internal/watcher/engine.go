@@ -33,6 +33,12 @@ const (
 	ResultUpdated ResultKind = "updated"
 	// ResultRemoved: an agent's worktree went away.
 	ResultRemoved ResultKind = "removed"
+	// ResultChecked: a round of merge checks finished; Conflicts is
+	// up to date for the pairs it covered.
+	ResultChecked ResultKind = "checked"
+	// ResultReady: every agent found at start has had its first snapshot.
+	// Sent once.
+	ResultReady ResultKind = "ready"
 	// ResultError: a snapshot or check failed; the engine carries on.
 	ResultError ResultKind = "error"
 )
@@ -49,8 +55,9 @@ type OverlapRef struct {
 type Result struct {
 	Kind      ResultKind
 	Time      time.Time
-	Agent     Agent            // the agent this result is about; zero for engine-wide errors
+	Agent     Agent            // the agent this result is about; zero for engine-wide results
 	Changes   []FileChange     // the agent's changes since its base (ResultUpdated)
+	Modified  time.Time        // newest modification time of the agent's changed files (ResultUpdated); zero if none exist
 	Overlaps  []OverlapRef     // every current overlap, sorted by file
 	Conflicts []merge.Conflict // every known conflict, sorted by agent IDs
 	Err       error            // ResultError only
@@ -61,6 +68,10 @@ func (s Snapshot) Side() merge.Side {
 	return merge.Side{ID: s.Agent.ID, Name: s.Agent.Name, Dir: s.Agent.Worktree.Path, Head: s.Head, Tree: s.Tree}
 }
 
+// CheckFunc test-merges pairs of agents; merge.CheckPairs does the work by
+// default.
+type CheckFunc func(ctx context.Context, pairs []overlap.Pair, sides map[string]merge.Side) []merge.PairResult
+
 // Engine watches every agent's worktree and turns file events into
 // results: file event → per-worktree debounce → snapshot → overlap index →
 // merge check for the pairs whose overlap changed → Result.
@@ -69,17 +80,22 @@ func (s Snapshot) Side() merge.Side {
 // no work. It never reacts to anything under .git (snapshots write objects
 // there, so reacting would loop forever), except that it watches the
 // repository's worktrees folder to notice `git worktree add` and `remove`.
+//
+// Merge checks run one at a time on their own goroutine, so file events,
+// worktree changes and results never wait for a check. Results never wait
+// for the consumer either: see Results.
 type Engine struct {
 	git     *gitx.Git
 	dir     string
 	cfg     Config
 	results chan Result
+	out     *outbox
 
 	quiet, maxWait, rediscover time.Duration
 
 	// Hooks, replaced in tests.
 	snapshot   func(ctx context.Context, a Agent) (Snapshot, error)
-	checkPairs func(ctx context.Context, pairs []overlap.Pair, sides map[string]merge.Side) []merge.PairResult
+	checkPairs CheckFunc
 	addWatch   func(w *fsnotify.Watcher, path string) error
 
 	ran       atomic.Bool
@@ -101,7 +117,8 @@ func NewEngine(g *gitx.Git, dir string, cfg Config) *Engine {
 		git:        g,
 		dir:        dir,
 		cfg:        cfg,
-		results:    make(chan Result, 64),
+		results:    make(chan Result),
+		out:        newOutbox(),
 		quiet:      DefaultQuiet,
 		maxWait:    DefaultMaxWait,
 		rediscover: rediscoverDelay,
@@ -117,8 +134,14 @@ func NewEngine(g *gitx.Git, dir string, cfg Config) *Engine {
 	return e
 }
 
-// Results delivers the engine's results. The caller must keep reading it
-// while the engine runs; it is closed when Run returns.
+// WrapCheck wraps the engine's merge check, for example to observe or
+// delay it in tests. Call it before Run.
+func (e *Engine) WrapCheck(wrap func(CheckFunc) CheckFunc) { e.checkPairs = wrap(e.checkPairs) }
+
+// Results delivers the engine's results; it is closed when Run returns.
+// The engine never waits for the reader: if the reader falls behind, a
+// newer result replaces a waiting one about the same thing (see outbox),
+// so a slow reader sees fewer, newer results, ending with the latest state.
 func (e *Engine) Results() <-chan Result { return e.results }
 
 // Run watches until ctx is cancelled, then stops every goroutine it started
@@ -165,14 +188,19 @@ func (e *Engine) Run(ctx context.Context) error {
 		snaps:      map[string]Snapshot{},
 		conflicts:  map[[2]string]merge.Conflict{},
 		checked:    map[[2]string]bool{},
+		dirty:      map[[2]string]bool{},
 		updates:    make(chan update),
 		errs:       make(chan error),
 		rediscover: make(chan struct{}, 1),
+		jobs:       make(chan *checkJob, 1),
+		done:       make(chan checkDone),
 	}
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(4)
 	go func() { defer wg.Done(); e.pump(ctx, c) }()
 	go func() { defer wg.Done(); c.run(ctx, &wg) }()
+	go func() { defer wg.Done(); c.worker(ctx) }()
+	go func() { defer wg.Done(); e.deliver(ctx) }()
 
 	<-ctx.Done()
 	fsw.Close() // ends the pump; later Adds fail with ErrClosed
@@ -201,11 +229,29 @@ func (e *Engine) watch(dir string) error {
 	}
 }
 
-func (e *Engine) emit(ctx context.Context, r Result) {
+// emit queues a result; it never blocks.
+func (e *Engine) emit(r Result) {
 	r.Time = time.Now()
-	select {
-	case e.results <- r:
-	case <-ctx.Done():
+	e.out.put(r)
+}
+
+// deliver hands queued results to the reader of Results.
+func (e *Engine) deliver(ctx context.Context) {
+	for {
+		r, ok := e.out.pop()
+		if !ok {
+			select {
+			case <-e.out.notify:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		select {
+		case e.results <- r:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 
@@ -226,7 +272,7 @@ func (e *Engine) pump(ctx context.Context, c *coordinator) {
 				return
 			}
 			if errors.Is(err, fsnotify.ErrEventOverflow) {
-				// Events were lost: re-check every agent.
+				// Events were lost: re-check every agent and the base.
 				e.mu.Lock()
 				for _, l := range e.roots {
 					l.push(".", false)
@@ -249,11 +295,11 @@ func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 	switch {
 	case parent == e.commonDir:
 		if filepath.Base(path) == "worktrees" {
-			c.signalRediscover()
+			c.signal(c.rediscover)
 		}
 		return
 	case parent == e.wtDir:
-		c.signalRediscover()
+		c.signal(c.rediscover)
 		return
 	case within(e.commonDir, path):
 		return // never react to anything else under .git
@@ -279,50 +325,96 @@ func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 
 // update is an agent loop's report to the coordinator.
 type update struct {
-	loop *agentLoop
-	snap Snapshot
-	err  error
-	gone bool // the worktree folder no longer exists
+	loop  *agentLoop
+	snap  Snapshot
+	delta map[string]bool // paths changed since the loop's previous snapshot; nil if unknown
+	err   error
+	gone  bool // the worktree folder no longer exists
 }
 
-// coordinator owns all shared state. It runs in one goroutine, so merge
-// checks run one at a time across the whole engine.
+// checkJob is one round of merge checks, with the inputs it used.
+type checkJob struct {
+	pairs []overlap.Pair
+	keys  map[[2]string]bool
+	sides map[string]merge.Side
+}
+
+type checkDone struct {
+	job     *checkJob
+	results []merge.PairResult
+}
+
+// coordinator owns all shared state and runs in one goroutine. It never
+// runs a merge check itself: it hands them to the worker goroutine, one
+// round at a time.
 type coordinator struct {
-	e          *Engine
-	agents     map[string]*agentLoop // by agent ID
-	ix         *overlap.Index
-	snaps      map[string]Snapshot
-	conflicts  map[[2]string]merge.Conflict
-	checked    map[[2]string]bool // pairs checked since their overlap last changed
+	e         *Engine
+	agents    map[string]*agentLoop // by agent ID
+	ix        *overlap.Index
+	snaps     map[string]Snapshot
+	conflicts map[[2]string]merge.Conflict
+	checked   map[[2]string]bool // pairs whose result is current for their agents' work
+	dirty     map[[2]string]bool // pairs waiting for a check
+	inflight  *checkJob          // the round being checked, if any
+	initial   map[string]bool    // agents from the first discovery still waiting for a first update
+	ready     bool
+
 	updates    chan update
 	errs       chan error // from the pump
 	rediscover chan struct{}
+	jobs       chan *checkJob // to the worker; holds at most the one round in flight
+	done       chan checkDone // from the worker
 }
 
-func (c *coordinator) signalRediscover() {
+// signal wakes a debounced coordinator task without blocking.
+func (c *coordinator) signal(ch chan struct{}) {
 	select {
-	case c.rediscover <- struct{}{}:
+	case ch <- struct{}{}:
 	default:
 	}
 }
 
 func (c *coordinator) run(ctx context.Context, wg *sync.WaitGroup) {
-	timer := time.NewTimer(time.Hour)
-	timer.Stop()
-	defer timer.Stop()
+	discoverTimer := stoppedTimer()
+	defer discoverTimer.Stop()
 	c.discover(ctx, wg)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-c.rediscover:
-			timer.Reset(c.e.rediscover)
-		case <-timer.C:
+			discoverTimer.Reset(c.e.rediscover)
+		case <-discoverTimer.C:
 			c.discover(ctx, wg)
 		case u := <-c.updates:
-			c.handle(ctx, u)
+			c.handle(u)
+		case d := <-c.done:
+			c.applyChecks(ctx, d)
 		case err := <-c.errs:
-			c.engineError(ctx, err)
+			c.engineError(err)
+		}
+	}
+}
+
+func stoppedTimer() *time.Timer {
+	t := time.NewTimer(time.Hour)
+	t.Stop()
+	return t
+}
+
+// worker runs merge checks, one round at a time.
+func (c *coordinator) worker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-c.jobs:
+			results := c.e.checkPairs(ctx, job.pairs, job.sides)
+			select {
+			case c.done <- checkDone{job: job, results: results}:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }
@@ -330,10 +422,15 @@ func (c *coordinator) run(ctx context.Context, wg *sync.WaitGroup) {
 // discover lists the worktrees, starts a loop for each new agent, renames
 // agents whose display name changed, and removes agents that are gone.
 func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
+	first := c.initial == nil
+	if first {
+		c.initial = map[string]bool{}
+		defer c.settled("")
+	}
 	wts, err := DiscoverWorktrees(ctx, c.e.git, c.e.dir)
 	if err != nil {
 		if ctx.Err() == nil {
-			c.engineError(ctx, err)
+			c.engineError(err)
 		}
 		return
 	}
@@ -353,6 +450,9 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 		l := &agentLoop{e: c.e, c: c, root: a.ID, agent: a, cancel: cancel,
 			pending: map[string]bool{}, notify: make(chan struct{}, 1), watched: map[string]bool{}}
 		c.agents[a.ID] = l
+		if first {
+			c.initial[a.ID] = true
+		}
 		c.e.mu.Lock()
 		c.e.roots[l.root] = l
 		c.e.mu.Unlock()
@@ -361,48 +461,65 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	for id := range c.agents {
 		if !seen[id] {
-			c.remove(ctx, id)
+			c.remove(id)
 		}
 	}
 }
 
-func (c *coordinator) remove(ctx context.Context, id string) {
+// settled records that an agent from the first discovery has had its first
+// update, and sends ResultReady once all of them have.
+func (c *coordinator) settled(id string) {
+	if c.ready || c.initial == nil {
+		return
+	}
+	delete(c.initial, id)
+	if len(c.initial) == 0 {
+		c.ready = true
+		c.e.emit(c.result(ResultReady, Agent{}))
+	}
+}
+
+func (c *coordinator) remove(id string) {
 	l := c.agents[id]
 	l.cancel()
+	others := c.sharedWith(id)
 	delete(c.agents, id)
 	c.e.mu.Lock()
 	delete(c.e.roots, l.root)
 	c.e.mu.Unlock()
 	c.ix.Remove(id)
 	delete(c.snaps, id)
-	for k := range c.conflicts {
-		if k[0] == id || k[1] == id {
-			delete(c.conflicts, k)
-		}
+	for other := range others {
+		c.forget(pairKey(id, other))
 	}
-	for k := range c.checked {
-		if k[0] == id || k[1] == id {
-			delete(c.checked, k)
-		}
-	}
-	c.e.emit(ctx, c.result(ResultRemoved, l.getAgent()))
+	c.refreshShared(keys(others)...)
+	c.e.emit(c.result(ResultRemoved, l.getAgent()))
+	c.settled(id)
 }
 
-// handle folds one snapshot into the shared state, merge-checks the pairs
-// whose overlap changed, and emits a result.
-func (c *coordinator) handle(ctx context.Context, u update) {
+// forget drops everything known about a pair that no longer shares files.
+func (c *coordinator) forget(k [2]string) {
+	delete(c.conflicts, k)
+	delete(c.checked, k)
+	delete(c.dirty, k)
+}
+
+// handle folds one snapshot into the shared state, queues merge checks for
+// the pairs whose overlap changed, and emits a result.
+func (c *coordinator) handle(u update) {
 	id := u.loop.root
 	if c.agents[id] != u.loop {
 		return // from a loop that has since been removed
 	}
+	defer c.settled(id)
 	if u.gone {
-		c.signalRediscover()
+		c.signal(c.rediscover)
 		return
 	}
 	if u.err != nil {
 		r := c.result(ResultError, u.loop.getAgent())
 		r.Err = u.err
-		c.e.emit(ctx, r)
+		c.e.emit(r)
 		return
 	}
 	s := u.snap
@@ -412,7 +529,7 @@ func (c *coordinator) handle(ctx context.Context, u update) {
 	}
 	headMoved := had && (prev.Head != s.Head || prev.MergeBase != s.MergeBase)
 	if headMoved {
-		c.signalRediscover() // the branch, and so the display name, may have changed
+		c.signal(c.rediscover) // the branch, and so the display name, may have changed
 	}
 
 	before := c.sharedWith(id)
@@ -421,42 +538,97 @@ func (c *coordinator) handle(ctx context.Context, u update) {
 	after := c.sharedWith(id)
 	for other := range before {
 		if _, still := after[other]; !still {
-			k := pairKey(id, other)
-			delete(c.conflicts, k)
-			delete(c.checked, k)
+			c.forget(pairKey(id, other))
 		}
 	}
+	c.refreshShared(append(append(keys(before), keys(after)...), id)...)
 
-	// Files whose content changed since the last snapshot. A pair needs a
-	// new merge check only if its shared files changed on this side, its
-	// set of shared files changed, the merge base moved, or it was never
-	// checked.
-	var delta map[string]bool
-	if had && !headMoved && len(after) > 0 {
-		delta = c.treeDelta(ctx, prev, s)
-	}
-	var pairs []overlap.Pair
+	// A pair needs a new merge check only if its shared files changed on
+	// this side, its set of shared files changed, the merge base moved, or
+	// its last result is not current.
 	for other, files := range after {
 		k := pairKey(id, other)
-		if had && !headMoved && c.checked[k] && sameStrings(files, before[other]) && delta != nil && !anyIn(files, delta) {
+		if had && !headMoved && c.checked[k] && sameStrings(files, before[other]) && u.delta != nil && !anyIn(files, u.delta) {
 			continue
 		}
-		pairs = append(pairs, overlap.Pair{A: k[0], B: k[1], Files: files})
+		c.needCheck(k)
 	}
-	sort.Slice(pairs, func(i, j int) bool { return pairs[i].A+"\x00"+pairs[i].B < pairs[j].A+"\x00"+pairs[j].B })
+	c.kick()
 
-	var errs []error
-	if len(pairs) > 0 {
-		sides := map[string]merge.Side{}
-		for sid, snap := range c.snaps {
-			sides[sid] = snap.Side()
+	r := c.result(ResultUpdated, s.Agent)
+	r.Changes, r.Modified = s.Changes, s.Modified
+	c.e.emit(r)
+}
+
+// needCheck queues a pair for checking, unless the round in flight is
+// already checking it with its agents' current work.
+func (c *coordinator) needCheck(k [2]string) {
+	if j := c.inflight; j != nil && j.keys[k] && !c.sidesChanged(j, k) {
+		return
+	}
+	c.checked[k] = false
+	c.dirty[k] = true
+}
+
+// kick hands the waiting pairs to the worker as one round, unless a round
+// is already in flight; applyChecks kicks again when it finishes.
+func (c *coordinator) kick() {
+	if c.inflight != nil || len(c.dirty) == 0 {
+		return
+	}
+	job := &checkJob{keys: map[[2]string]bool{}, sides: map[string]merge.Side{}}
+	for _, p := range c.ix.Pairs() {
+		k := pairKey(p.A, p.B)
+		if !c.dirty[k] {
+			continue
 		}
-		for _, r := range c.e.checkPairs(ctx, pairs, sides) {
-			k := pairKey(r.A.ID, r.B.ID)
-			if r.Err != nil {
-				errs = append(errs, r.Err)
-				continue
-			}
+		job.pairs = append(job.pairs, p)
+		job.keys[k] = true
+		job.sides[p.A] = c.snaps[p.A].Side()
+		job.sides[p.B] = c.snaps[p.B].Side()
+	}
+	clear(c.dirty) // pairs that no longer share files are dropped
+	if len(job.pairs) == 0 {
+		return
+	}
+	c.inflight = job
+	c.jobs <- job // never blocks: the worker has taken any earlier round
+}
+
+// sidesChanged reports whether either agent's work changed since job read it.
+func (c *coordinator) sidesChanged(job *checkJob, k [2]string) bool {
+	for _, id := range k {
+		cur, ok := c.snaps[id]
+		used, ok2 := job.sides[id]
+		if !ok || !ok2 || cur.Tree != used.Tree || cur.Head != used.Head {
+			return true
+		}
+	}
+	return false
+}
+
+// applyChecks folds a finished round into the shared state. A result is
+// dropped if its pair no longer shares files, and the pair is checked
+// again if either agent's work changed while the round ran.
+func (c *coordinator) applyChecks(ctx context.Context, d checkDone) {
+	c.inflight = nil
+	if ctx.Err() != nil {
+		return
+	}
+	overlapping := map[[2]string]bool{}
+	for _, p := range c.ix.Pairs() {
+		overlapping[pairKey(p.A, p.B)] = true
+	}
+	var errs []error
+	for _, r := range d.results {
+		k := pairKey(r.A.ID, r.B.ID)
+		switch {
+		case !overlapping[k]:
+		case c.sidesChanged(d.job, k):
+			c.needCheck(k)
+		case r.Err != nil:
+			errs = append(errs, r.Err) // retried when either agent's work next changes
+		default:
 			c.checked[k] = true
 			if conflict, ok := r.Conflict(); ok {
 				c.conflicts[k] = conflict
@@ -465,32 +637,26 @@ func (c *coordinator) handle(ctx context.Context, u update) {
 			}
 		}
 	}
-
-	r := c.result(ResultUpdated, s.Agent)
-	r.Changes = s.Changes
-	c.e.emit(ctx, r)
-	if err := errors.Join(errs...); err != nil && ctx.Err() == nil {
-		er := c.result(ResultError, s.Agent)
-		er.Err = err
-		c.e.emit(ctx, er)
+	c.e.emit(c.result(ResultChecked, Agent{}))
+	if err := errors.Join(errs...); err != nil {
+		c.engineError(err)
 	}
+	c.kick()
 }
 
-// treeDelta returns the paths that differ between two snapshots, or nil
-// if git cannot tell (then every pair is re-checked).
-func (c *coordinator) treeDelta(ctx context.Context, prev, cur Snapshot) map[string]bool {
-	out, err := c.e.git.RunWith(ctx, cur.Agent.Worktree.Path, gitx.Opts{Timeout: SnapshotTimeout},
-		"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-relative", prev.Tree, cur.Tree)
-	if err != nil {
-		return nil
+// refreshShared tells each agent's loop whether it shares files with
+// another agent, so the loop knows whether to work out which files
+// changed between its snapshots.
+func (c *coordinator) refreshShared(ids ...string) {
+	shared := map[string]bool{}
+	for _, p := range c.ix.Pairs() {
+		shared[p.A], shared[p.B] = true, true
 	}
-	delta := map[string]bool{}
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if len(p) > 0 {
-			delta[string(p)] = true
+	for _, id := range ids {
+		if l, ok := c.agents[id]; ok {
+			l.shared.Store(shared[id])
 		}
 	}
-	return delta
 }
 
 // sharedWith maps each agent that shares files with id to those files.
@@ -507,10 +673,10 @@ func (c *coordinator) sharedWith(id string) map[string][]string {
 	return out
 }
 
-func (c *coordinator) engineError(ctx context.Context, err error) {
+func (c *coordinator) engineError(err error) {
 	r := c.result(ResultError, Agent{})
 	r.Err = err
-	c.e.emit(ctx, r)
+	c.e.emit(r)
 }
 
 // result builds a Result with the current overlaps and conflicts, using
@@ -530,12 +696,12 @@ func (c *coordinator) result(kind ResultKind, a Agent) Result {
 		}
 		r.Overlaps = append(r.Overlaps, or)
 	}
-	keys := make([][2]string, 0, len(c.conflicts))
+	ks := make([][2]string, 0, len(c.conflicts))
 	for k := range c.conflicts {
-		keys = append(keys, k)
+		ks = append(ks, k)
 	}
-	sort.Slice(keys, func(i, j int) bool { return keys[i][0]+"\x00"+keys[i][1] < keys[j][0]+"\x00"+keys[j][1] })
-	for _, k := range keys {
+	sort.Slice(ks, func(i, j int) bool { return ks[i][0]+"\x00"+ks[i][1] < ks[j][0]+"\x00"+ks[j][1] })
+	for _, k := range ks {
 		cf := c.conflicts[k]
 		cf.A, cf.B = ref(k[0]), ref(k[1])
 		r.Conflicts = append(r.Conflicts, cf)
@@ -557,7 +723,11 @@ type agentLoop struct {
 	created []string        // created paths that may be new folders to watch
 	notify  chan struct{}
 
-	watched map[string]bool // owned by the loop goroutine
+	shared atomic.Bool // the agent shares files with another; set by the coordinator
+
+	// Owned by the loop goroutine.
+	watched  map[string]bool
+	lastTree string // tree of the last successful snapshot
 }
 
 func (l *agentLoop) getAgent() Agent {
@@ -667,8 +837,34 @@ func (l *agentLoop) process(ctx context.Context, touched map[string]bool) {
 			l.send(ctx, update{loop: l, gone: true})
 			return
 		}
+		l.send(ctx, update{loop: l, err: err})
+		return
 	}
-	l.send(ctx, update{loop: l, snap: snap, err: err})
+	// Which files changed since the last snapshot decides which merge
+	// checks are needed, so work it out only if the agent shares files.
+	var delta map[string]bool
+	if l.shared.Load() && l.lastTree != "" && l.lastTree != snap.Tree {
+		delta = treeDelta(ctx, l.e.git, l.root, l.lastTree, snap.Tree)
+	}
+	l.lastTree = snap.Tree
+	l.send(ctx, update{loop: l, snap: snap, delta: delta})
+}
+
+// treeDelta returns the paths that differ between two trees, or nil if git
+// cannot tell (then every pair is re-checked).
+func treeDelta(ctx context.Context, g *gitx.Git, dir, a, b string) map[string]bool {
+	out, err := g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout},
+		"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-relative", a, b)
+	if err != nil {
+		return nil
+	}
+	delta := map[string]bool{}
+	for _, p := range bytes.Split(out, []byte{0}) {
+		if len(p) > 0 {
+			delta[string(p)] = true
+		}
+	}
+	return delta
 }
 
 func (l *agentLoop) send(ctx context.Context, u update) {
@@ -825,4 +1021,12 @@ func anyIn(files []string, set map[string]bool) bool {
 		}
 	}
 	return false
+}
+
+func keys(m map[string][]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }

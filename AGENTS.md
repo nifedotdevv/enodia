@@ -29,7 +29,8 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Never react to `.git`.** Snapshots write objects there, so reacting would loop forever. The only watches inside `.git` are the shared `.git` folder and its `worktrees` folder, and events there only trigger a re-read of `git worktree list`. Agent commits and staging are picked up through working-tree changes and the next snapshot.
 - **One watch per folder.** fsnotify is not recursive on Linux: watch each folder, add watches for new folders as they appear, and skip folders git ignores (checked with `git check-ignore`), nested repositories and symlinks.
 - **Debounce per worktree:** 500 ms of quiet, never more than 2 s after the first event.
-- **Caps:** one snapshot at a time per worktree; merge checks run only in the coordinator goroutine, so never more than one at once, and only for pairs whose shared files or overlap changed.
+- **Caps:** one snapshot at a time per worktree; merge checks run on their own worker goroutine, one round at a time, and only for pairs whose shared files or overlap changed. A check result whose inputs changed while it ran is dropped and the pair is checked again.
+- **Nothing waits on a check or a reader.** The coordinator never runs a merge check itself, so file events, snapshots and worktree changes carry on during a slow check. Results go through an outbox that never blocks: a slow reader gets fewer, newer results (latest state wins), never a stalled engine.
 - **Watch limits are errors, never a reason to poll.** `Engine.Run` returns an error wrapping `ErrWatchLimit` that says how to raise the limit.
 
 ## Tests

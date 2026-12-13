@@ -62,6 +62,7 @@ type Snapshot struct {
 	MergeBase string       // merge-base of Base and Head
 	Tree      string       // tree of the full working state, uncommitted work included
 	Changes   []FileChange // net changes from MergeBase to Tree, sorted by Path
+	Modified  time.Time    // newest modification time of the changed files that still exist; zero if none
 }
 
 // Paths returns every path the agent has touched, sorted, renames counted
@@ -121,7 +122,24 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 	if s.Changes, err = ParseNameStatus(out); err != nil {
 		return Snapshot{}, err
 	}
+	s.Modified = newestModTime(dir, s.Changes)
 	return s, nil
+}
+
+// newestModTime returns the newest modification time among the changed
+// files still present in dir, or zero if there are none.
+func newestModTime(dir string, changes []FileChange) time.Time {
+	var newest time.Time
+	for _, c := range changes {
+		if c.Kind == Deleted {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(c.Path)))
+		if err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	return newest
 }
 
 // SnapshotTimeout bounds each git call while snapshotting: `add -A` reads
