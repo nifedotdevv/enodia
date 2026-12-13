@@ -38,3 +38,4 @@ Get the branch watcher, overlap detection and `enodia status` working with two l
 ## Known limitations
 
 - **Tracked files inside ignored folders are not watched.** The watcher skips any folder that `git check-ignore` reports as ignored, so a file that was force-added (`git add -f`) inside an ignored folder, such as `build/keep.txt` under a `build/` rule, does not trigger a snapshot when edited. Its changes still appear in the next snapshot that another edit triggers.
+- **Repositories using git's reftable backend do not get HEAD or base-branch events.** The engine watches each worktree's `HEAD` file, the base branch's loose ref file and `packed-refs`; with `extensions.refStorage=reftable` those files are not where refs live. A branch switch that changes no file, or a base-branch move, is then noticed at the agent's next edit.
