@@ -63,3 +63,18 @@ func TestStore(t *testing.T) {
 		t.Errorf("after update, removal and ready: %+v", st)
 	}
 }
+
+// TestStoreUptimeUsesWallClock proves uptime counts time the machine slept.
+// Go cannot build two times whose monotonic and wall clocks disagree, so
+// the test checks the cause: the start time carries no monotonic reading,
+// which makes every uptime a wall-clock difference.
+func TestStoreUptimeUsesWallClock(t *testing.T) {
+	started := time.Now()
+	s := newStore("/repo", "main", "v", 1, started)
+	if s.started != started.Round(0) {
+		t.Fatal("the start time keeps Go's monotonic clock reading, so uptime would leave out time the machine slept")
+	}
+	if got := s.status(started.Add(2 * time.Hour)).Daemon.UptimeSeconds; got != 7200 {
+		t.Errorf("uptime after 2h = %ds, want 7200", got)
+	}
+}

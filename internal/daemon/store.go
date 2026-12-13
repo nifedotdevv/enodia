@@ -37,8 +37,13 @@ type agentState struct {
 	err      string
 }
 
+// newStore keeps started as a wall-clock time only (Round(0) drops Go's
+// monotonic clock reading). Go measures between two time.Now() readings
+// with a clock that stops while the machine sleeps, which would make
+// uptime leave out the time asleep and disagree with every other time in
+// status.
 func newStore(repo, base, version string, pid int, started time.Time) *store {
-	return &store{repo: repo, base: base, version: version, pid: pid, started: started, agents: map[string]*agentState{}}
+	return &store{repo: repo, base: base, version: version, pid: pid, started: started.Round(0), agents: map[string]*agentState{}}
 }
 
 // apply folds one engine result into the state.
