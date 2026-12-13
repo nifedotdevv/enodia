@@ -323,6 +323,42 @@ func TestSnapshotTreeFollowsWorkingFiles(t *testing.T) {
 	}
 }
 
+// TestSnapshotTreeRacyEdit: a same-size edit made in the same second as
+// the last index write must still be captured. core.checkStat=minimal
+// makes git compare only whole-second mtimes and sizes, as many git builds
+// do, so the copied index must keep the real index's timestamp for git's
+// racy-entry check to work.
+func TestSnapshotTreeRacyEdit(t *testing.T) {
+	r := gittest.NewRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	r.Run(r.Dir, "config", "core.checkStat", "minimal")
+	r.Run(r.Dir, "config", "core.trustctime", "false")
+	stamp := time.Now().Truncate(time.Second).Add(-time.Hour)
+
+	file := filepath.Join(a, "same.txt")
+	r.Write(a, "same.txt", "before\n")
+	if err := os.Chtimes(file, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	r.Run(a, "add", "same.txt") // the index records mtime = stamp
+	indexPath := r.Run(a, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err := os.Chtimes(indexPath, stamp, stamp); err != nil { // index written in the same second
+		t.Fatal(err)
+	}
+
+	r.Write(a, "same.txt", "after!\n")                     // same size
+	if err := os.Chtimes(file, stamp, stamp); err != nil { // and the same second
+		t.Fatal(err)
+	}
+	tree, err := SnapshotTree(context.Background(), r.Git(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Run(a, "cat-file", "-p", tree+":same.txt"); got != "after!" {
+		t.Fatalf("same.txt = %q, want the edited content", got)
+	}
+}
+
 func TestSnapshotTreeWithoutIndex(t *testing.T) {
 	r := gittest.NewRepo(t)
 	a := r.AddWorktree("agent-a", "feat/a")

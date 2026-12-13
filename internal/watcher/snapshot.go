@@ -176,10 +176,17 @@ func SnapshotTree(ctx context.Context, g *gitx.Git, dir string) (string, error) 
 	return strings.TrimSpace(string(out)), nil
 }
 
-// copyFile copies src to a new file dst, opening src read-only. It reports
-// false, with no error, if src does not exist. Git replaces the index by
-// renaming a finished file over it, so a read sees either the old or the
-// new index, never a half-written one.
+// copyFile copies the index at src to a new file dst, opening src
+// read-only, and gives dst src's modification time. It reports false, with
+// no error, if src does not exist. Git replaces the index by renaming a
+// finished file over it, so a read sees either the old or the new index,
+// never a half-written one.
+//
+// Keeping the modification time matters: git trusts an entry's cached file
+// stats only if the file is older than the index file itself; otherwise
+// the entry is "racily clean" and git compares contents. A fresh timestamp
+// on the copy would make git trust stats it should not, and miss a
+// same-size edit made in the same second as the last index write.
 func copyFile(src, dst string) (bool, error) {
 	in, err := os.Open(src)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -189,6 +196,10 @@ func copyFile(src, dst string) (bool, error) {
 		return false, err
 	}
 	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return false, err
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return false, err
@@ -197,7 +208,10 @@ func copyFile(src, dst string) (bool, error) {
 		out.Close()
 		return false, err
 	}
-	return true, out.Close()
+	if err := out.Close(); err != nil {
+		return false, err
+	}
+	return true, os.Chtimes(dst, time.Time{}, info.ModTime()) // zero atime: leave it unchanged
 }
 
 func revParse(ctx context.Context, g *gitx.Git, dir string, args ...string) (string, error) {
