@@ -165,7 +165,7 @@ cd ~/enodia-gate/shop && watch -n1 enodia status
 
 (On macOS, `brew install watch` first.) It should list `agent/ctx` and `agent/rename` with 0 changed, no overlaps and no conflicts.
 
-Terminal 3, the conflict timer. It prints a line each time the conflict list changes, with how long after the newest edit it appeared:
+Terminal 3, the conflict timer. It prints a line each time the conflict list changes, with how long after the newest edit it appeared, and a `status failed` line if `enodia status` itself fails (it gives up after 2 s, which can happen on a machine short of memory):
 
 ```sh
 cat > ~/enodia-gate/conflict-timer.py <<'EOF'
@@ -173,10 +173,22 @@ cat > ~/enodia-gate/conflict-timer.py <<'EOF'
 # after the newest edit (any agent's latest file change) it appeared.
 import datetime, json, subprocess, time
 
-seen = None
+seen, failed = None, None
 while True:
-    out = subprocess.run(["enodia", "status", "--json"], capture_output=True, text=True).stdout
-    st = json.loads(out) if out else {}
+    p = subprocess.run(["enodia", "status", "--json"], capture_output=True, text=True)
+    stamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+    if p.returncode != 0:
+        # A failed call says nothing about conflicts: report it once, keep the last list.
+        msg = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[0]
+        if msg != failed:
+            print(stamp, "status failed:", msg, flush=True)
+            failed = msg
+        time.sleep(0.1)
+        continue
+    if failed:
+        print(stamp, "status answers again", flush=True)
+        failed = None
+    st = json.loads(p.stdout)
     conflicts = sorted({
         f"{c['a']['name']} {'vs' if c['b'].get('base') else 'x'} {c['b']['name']}: {c['file']} ({c['type']})"
         for c in st.get("conflicts", [])
@@ -221,6 +233,7 @@ Add a ctx context.Context as the first parameter of FormatPrice and update every
 - **Each agent's first save** raises its CHANGED count within about a second.
 - **Overlaps** lists a file as soon as both agents have changed it.
 - **Conflicts** lists a file as soon as both have changed the same lines: first `money.go` (both change the `FormatPrice` line), then each file with a call. The timer prints each change about 0.5 to 1 s after the edit that caused it. Nothing has been merged or committed: `git -C ~/enodia-gate/shop log --oneline --all` still shows only your one commit.
+- **If Claude Code's Bash sandbox is on**, files such as `.bashrc`, `.gitconfig` and `.claude/settings.json` can show up as new in both agents, and so under Overlaps, while a sandboxed command runs. They are the sandbox's empty placeholders, removed when the command ends; they never conflict.
 
 A rehearsal with scripted edits in place of the agents ended like this:
 
