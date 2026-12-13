@@ -10,7 +10,8 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Merge checks never use a working folder.** Use `git merge-tree --write-tree` on snapshot commits, inside git's object store, and only for agent pairs that share files. merge-tree exits 1 both for conflicts and for some errors, so exit 1 counts as conflicts only when stdout starts with a tree ID.
 - **Facts, not free text.** Build every warning from structured data (agent, branch, file, symbol, time). Never pass one agent's messages, commit text or other free text into another agent's context.
 - **Local only.** The socket is readable only by the user's account. No network listener, no telemetry.
-- **Standard library first.** Add a dependency only when the standard library cannot reasonably do the job.
+- **Standard library first.** Add a dependency only when the standard library cannot reasonably do the job. Current dependencies:
+  - `github.com/fsnotify/fsnotify` (with `golang.org/x/sys`): cross-platform OS file events (inotify, kqueue, ReadDirectoryChangesW). The standard library has no equivalent, and the only alternative is polling, which the design rules forbid.
 
 ## Running git: `internal/gitx`
 
@@ -22,6 +23,14 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Clean environment.** Inherited variables that redirect git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` and similar) are stripped. Every call sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, reads stdin only when the caller passes input (`gitx.Opts.Stdin`) and has a timeout (5 s by default, configurable per call with `gitx.Opts`; snapshots use 30 s).
 - **Snapshots copy the index, never write it.** The temp index starts as a byte copy of the real index (opened read-only), and `core.splitIndex` is forced off for snapshot calls, because otherwise git writes new `sharedindex.*` files into the repository.
 - **Never `git diff HEAD` against a worktree.** It rewrites the real index to refresh timestamps and takes `index.lock`, even with `GIT_OPTIONAL_LOCKS=0`. List changes by diffing trees instead (see `internal/watcher/snapshot.go`).
+
+## Watching: `internal/watcher` engine
+
+- **Never react to `.git`.** Snapshots write objects there, so reacting would loop forever. The only watches inside `.git` are the shared `.git` folder and its `worktrees` folder, and events there only trigger a re-read of `git worktree list`. Agent commits and staging are picked up through working-tree changes and the next snapshot.
+- **One watch per folder.** fsnotify is not recursive on Linux: watch each folder, add watches for new folders as they appear, and skip folders git ignores (checked with `git check-ignore`), nested repositories and symlinks.
+- **Debounce per worktree:** 500 ms of quiet, never more than 2 s after the first event.
+- **Caps:** one snapshot at a time per worktree; merge checks run only in the coordinator goroutine, so never more than one at once, and only for pairs whose shared files or overlap changed.
+- **Watch limits are errors, never a reason to poll.** `Engine.Run` returns an error wrapping `ErrWatchLimit` that says how to raise the limit.
 
 ## Tests
 
