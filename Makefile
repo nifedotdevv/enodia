@@ -1,19 +1,27 @@
 BINARY := bin/enodia
 
-.PHONY: build test test-fast lint clean
+.PHONY: build test test-fast e2e lint clean
+
+# Extra flags for `make test`, e.g. make test TESTFLAGS=-race
+TESTFLAGS ?=
 
 build:
 	go build -o $(BINARY) ./cmd/enodia
 
 test:
-	go test ./...
+	go test $(TESTFLAGS) ./...
 
 # Skips tests that wait in real time (debounces, file events).
 test-fast:
 	go test -short ./...
 
+# The real binary against a throwaway repository: builds bin/enodia,
+# starts its daemon and drives scripted agents. Prints detection times.
+e2e:
+	go test -tags e2e -count=1 -v ./test/e2e
+
 lint:
-	go vet ./...
+	go vet -tags e2e ./...
 
 clean:
 	rm -rf bin

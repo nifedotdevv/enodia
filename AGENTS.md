@@ -49,15 +49,17 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.
 - Every git call in tests uses isolated config (`internal/gittest`: empty `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, temp `HOME` and `XDG_CONFIG_HOME`, local user and `commit.gpgsign=false`). No test may ever prompt.
 - Unit tests for pure logic, integration tests against temp repos, end-to-end tests with scripted agents.
+- The end-to-end test (`test/e2e`, behind the `e2e` build tag, run with `make e2e`) builds and runs the real binary. It stops every daemon it starts and removes every temp folder even when it fails or is interrupted.
 - Tests that wait in real time (debounce windows, file events, timeouts) call `gittest.Slow(t)` so `go test -short` skips them.
 
 ## Commands
 
 ```sh
 make build            # bin/enodia
-make test             # go test ./... (everything)
+make test             # go test ./... (every unit and integration test)
 make test-fast        # go test -short ./... (skips tests that wait in real time)
-make lint             # go vet ./...
+make e2e              # end-to-end: the real binary, a temp repo, scripted agents
+make lint             # go vet, the end-to-end test included
 go test -race ./...   # must pass before every commit
 ```
 
@@ -65,7 +67,7 @@ go test -race ./...   # must pass before every commit
 
 - Commit only as the repository owner's own git identity (from git config). Never pass `--author` or identity overrides.
 - No AI attribution anywhere: no `Co-Authored-By` trailers, "Generated with" lines or similar, in commits, PRs or files.
-- One commit per step, after `make test`, `go vet ./...` and `go test -race ./...` pass.
+- One commit per step, after `make test`, `make lint`, `go test -race ./...` and `make e2e` pass.
 - Never push without asking first.
 
 ## Docs

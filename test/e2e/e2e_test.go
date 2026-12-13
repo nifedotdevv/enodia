@@ -1,0 +1,447 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/nifedotdevv/enodia/internal/daemon"
+	"github.com/nifedotdevv/enodia/internal/gittest"
+)
+
+const (
+	pollEvery   = 20 * time.Millisecond
+	pollTimeout = 10 * time.Second
+	file        = "calc.go"
+)
+
+// bin is the enodia binary TestMain builds.
+var bin string
+
+func TestMain(m *testing.M) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err == nil {
+		_, err = os.Stat(filepath.Join(root, "go.mod"))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: cannot find the module root:", err)
+		os.Exit(1)
+	}
+	bin = filepath.Join(root, "bin", "enodia")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/enodia")
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: building %s: %v\n%s", bin, err, out)
+		os.Exit(1)
+	}
+
+	// Ctrl-C or a kill still stops every daemon and removes every temp
+	// folder: t.Cleanup does not run when the test process is signalled.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		sig := <-sigs
+		fmt.Fprintf(os.Stderr, "e2e: %v: stopping daemons and removing temp folders\n", sig)
+		runTraps()
+		os.Exit(130)
+	}()
+	os.Exit(m.Run())
+}
+
+var traps struct {
+	sync.Mutex
+	fns []func()
+}
+
+// always registers fn to run once, when the test ends (pass or fail) or
+// when the test process is interrupted, whichever comes first.
+func always(t *testing.T, fn func()) {
+	once := sync.OnceFunc(fn)
+	traps.Lock()
+	traps.fns = append(traps.fns, once)
+	traps.Unlock()
+	t.Cleanup(once)
+}
+
+func runTraps() {
+	traps.Lock()
+	defer traps.Unlock()
+	for i := len(traps.fns) - 1; i >= 0; i-- {
+		traps.fns[i]()
+	}
+}
+
+// harness is one repository with agents A and B, and its daemon.
+type harness struct {
+	t    *testing.T
+	r    *gittest.Repo
+	a, b string // worktrees
+	env  []string
+	pid  int
+}
+
+// calc is the shared file: 20 small functions, one per line, with the
+// given lines replaced.
+func calc(edits map[int]string) string {
+	var b strings.Builder
+	b.WriteString("package calc\n")
+	for i := 2; i <= 20; i++ {
+		if e, ok := edits[i]; ok {
+			b.WriteString(e + "\n")
+		} else {
+			fmt.Fprintf(&b, "func f%02d() int { return %d }\n", i, i)
+		}
+	}
+	return b.String()
+}
+
+func newHarness(t *testing.T) *harness {
+	r := gittest.NewRepo(t)
+	// t.TempDir's own removal does not run when the process is signalled:
+	// remove the repository's temp folder, and the (then empty) folder the
+	// testing package made for it.
+	tmp := filepath.Dir(r.Dir)
+	always(t, func() { os.RemoveAll(tmp); os.Remove(filepath.Dir(tmp)) })
+	run, err := os.MkdirTemp("", "enodia-e2e-") // short: socket paths have a length limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	always(t, func() { os.RemoveAll(run) })
+
+	r.Write(r.Dir, file, calc(nil))
+	r.Commit(r.Dir, "add calc.go")
+	h := &harness{t: t, r: r, a: r.AddWorktree("agent-a", "feat/a"), b: r.AddWorktree("agent-b", "feat/b")}
+	// The daemon inherits this environment: the same isolated git config
+	// as every git call in the tests, and private socket and log folders.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "ENODIA_") && !strings.HasPrefix(kv, "XDG_") {
+			h.env = append(h.env, kv)
+		}
+	}
+	h.env = append(h.env, r.Vars()...)
+	h.env = append(h.env, "XDG_RUNTIME_DIR="+filepath.Join(run, "run"), "XDG_STATE_HOME="+filepath.Join(run, "state"))
+	return h
+}
+
+// enodia runs the real binary in the main worktree.
+func (h *harness) enodia(args ...string) (stdout, stderr string, code int) {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir, cmd.Env = h.r.Dir, h.env
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exit):
+		code = exit.ExitCode()
+	default:
+		h.t.Fatalf("enodia %s: %v", strings.Join(args, " "), err)
+	}
+	return out.String(), errOut.String(), code
+}
+
+func (h *harness) status() daemon.Status {
+	h.t.Helper()
+	out, errOut, code := h.enodia("status", "--json")
+	if code != 0 && code != 1 {
+		h.t.Fatalf("enodia status --json: exit %d\n%s%s", code, out, errOut)
+	}
+	var st daemon.Status
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		h.t.Fatalf("enodia status --json: %v\n%s", err, out)
+	}
+	return st
+}
+
+// poll reads `enodia status --json` until ok accepts it, failing after
+// pollTimeout. It returns the accepted status, the time since start, and
+// every status read on the way.
+func (h *harness) poll(what string, start time.Time, ok func(daemon.Status) bool) (daemon.Status, time.Duration, []daemon.Status) {
+	h.t.Helper()
+	var seen []daemon.Status
+	for {
+		st := h.status()
+		seen = append(seen, st)
+		if ok(st) {
+			return st, time.Since(start), seen
+		}
+		if time.Since(start) > pollTimeout {
+			h.t.Fatalf("no %s within %s; last status:\n%s\ndaemon log:\n%s", what, pollTimeout, describe(st), h.log())
+		}
+		time.Sleep(pollEvery)
+	}
+}
+
+func (h *harness) up() {
+	h.t.Helper()
+	always(h.t, h.down)
+	out, errOut, code := h.enodia("up")
+	if code != 0 || !strings.Contains(out, "running for") {
+		h.t.Fatalf("enodia up: exit %d\n%s%s", code, out, errOut)
+	}
+	st, took, _ := h.poll("ready status", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	h.pid = st.Daemon.PID
+	h.t.Logf("daemon pid %d ready; status --json answered ready after %s", h.pid, took.Round(time.Millisecond))
+}
+
+// down stops the daemon, killing it if `enodia down` cannot.
+func (h *harness) down() {
+	out, errOut, code := h.enodia("down")
+	if code != 0 {
+		h.t.Errorf("enodia down: exit %d\n%s%s", code, out, errOut)
+	}
+	if h.pid == 0 {
+		return
+	}
+	p, err := os.FindProcess(h.pid)
+	if err != nil {
+		return
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for p.Signal(syscall.Signal(0)) == nil {
+		if time.Now().After(deadline) {
+			h.t.Errorf("daemon %d still running after enodia down; killing it", h.pid)
+			p.Kill()
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func (h *harness) log() string {
+	matches, _ := filepath.Glob(filepath.Join(h.envValue("XDG_STATE_HOME"), "enodia", "*", "daemon.log"))
+	var b strings.Builder
+	for _, m := range matches {
+		data, _ := os.ReadFile(m)
+		b.Write(data)
+	}
+	return b.String()
+}
+
+func (h *harness) envValue(key string) string {
+	for _, kv := range h.env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+// gitState is everything a merge or commit would change: every ref, each
+// worktree's HEAD, any merge in progress, and the number of commits.
+func (h *harness) gitState() string {
+	h.t.Helper()
+	var b strings.Builder
+	b.WriteString(h.r.Run(h.r.Dir, "for-each-ref", "--format=%(refname) %(objectname)"))
+	for _, wt := range []string{h.r.Dir, h.a, h.b} {
+		fmt.Fprintf(&b, "\n%s HEAD %s", filepath.Base(wt), h.r.Run(wt, "rev-parse", "HEAD"))
+		for _, f := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"} {
+			if _, err := os.Stat(h.r.Run(wt, "rev-parse", "--path-format=absolute", "--git-path", f)); err == nil {
+				b.WriteString(" " + f)
+			}
+		}
+	}
+	b.WriteString("\ncommits " + h.r.Run(h.r.Dir, "rev-list", "--all", "--count"))
+	return b.String()
+}
+
+func (h *harness) checkExit(want int) {
+	h.t.Helper()
+	out, errOut, code := h.enodia("status", "--check")
+	if code != want {
+		h.t.Errorf("enodia status --check: exit %d, want %d\n%s%s", code, want, out, errOut)
+	}
+}
+
+func describe(st daemon.Status) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ready %v\n", st.Ready)
+	for _, a := range st.Agents {
+		fmt.Fprintf(&b, "agent %s: %d changed\n", a.Name, a.ChangedFiles)
+	}
+	for _, o := range st.Overlaps {
+		fmt.Fprintf(&b, "overlap %s: %v\n", o.File, names(o.Agents))
+	}
+	for _, c := range st.Conflicts {
+		fmt.Fprintf(&b, "conflict %s\n", conflictString(c))
+	}
+	return b.String()
+}
+
+func names(refs []daemon.AgentRef) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = r.Name
+	}
+	return out
+}
+
+func conflictString(c daemon.ConflictStatus) string {
+	with := " x "
+	if c.B.Base {
+		with = " vs "
+	}
+	return c.A.Name + with + c.B.Name + ": " + c.File + " (" + c.Type + ")"
+}
+
+func conflicts(st daemon.Status) []string {
+	out := []string{}
+	for _, c := range st.Conflicts {
+		out = append(out, conflictString(c))
+	}
+	return out
+}
+
+func overlapOf(st daemon.Status, f string) []string {
+	for _, o := range st.Overlaps {
+		if o.File == f {
+			return names(o.Agents)
+		}
+	}
+	return nil
+}
+
+// changedSince reports whether the agent's newest change is from since or
+// later. File times come from a coarse kernel clock that can lag
+// time.Now() by a few milliseconds, hence the margin.
+func changedSince(st daemon.Status, name string, since time.Time) bool {
+	for _, a := range st.Agents {
+		if a.Name == name {
+			return a.LastChange != nil && !a.LastChange.Before(since.Add(-50*time.Millisecond))
+		}
+	}
+	return false
+}
+
+// TestGate runs the Phase 1 gate with the real binary: Enodia flags a
+// conflict between two agents, and between an agent and main, before
+// any merge, and never merges or commits anything itself.
+func TestGate(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	var timings []string
+	record := func(name string, d time.Duration, note string) {
+		if name == "" {
+			timings = append(timings, fmt.Sprintf("  %-34s %6s%s", "", "", note))
+			return
+		}
+		timings = append(timings, fmt.Sprintf("  %-34s %6s%s", name, d.Round(time.Millisecond), note))
+	}
+	defer func() {
+		t.Logf("detection times (edit or commit -> visible in enodia status):\n%s", strings.Join(timings, "\n"))
+	}()
+
+	// Scenario 1: A and B change the same lines differently.
+	before := h.gitState()
+	h.r.Write(h.a, file, calc(map[int]string{8: "func f08() int { return 800 } // A", 9: "func f09() int { return 900 } // A"}))
+	time.Sleep(100 * time.Millisecond) // agents rarely save in the same instant
+	start := time.Now()
+	h.r.Write(h.b, file, calc(map[int]string{8: "func f08() int { return -8 } // B", 9: "func f09() int { return -9 } // B"}))
+	st, took, _ := h.poll("conflict between A and B", start, func(st daemon.Status) bool { return len(st.Conflicts) > 0 })
+	record("1. conflict A x B", took, "")
+	if got, want := conflicts(st), []string{"feat/a x feat/b: calc.go (content)"}; !equal(got, want) {
+		t.Fatalf("scenario 1 conflicts = %q, want %q", got, want)
+	}
+	if after := h.gitState(); after != before {
+		t.Fatalf("scenario 1: a merge or commit happened:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	h.checkExit(1)
+
+	// Scenario 2: both start again; A changes the top of the file and B the
+	// bottom. They overlap on the file but merge cleanly.
+	before = h.gitState()
+	start = time.Now()
+	h.r.Write(h.a, file, calc(map[int]string{2: "func f02() int { return 200 } // A"}))
+	h.r.Write(h.b, file, calc(map[int]string{19: "func f19() int { return -19 } // B"}))
+	st, took, _ = h.poll("clean overlap", start, func(st daemon.Status) bool {
+		return len(st.Conflicts) == 0 && changedSince(st, "feat/a", start) && changedSince(st, "feat/b", start)
+	})
+	record("2. clean overlap, conflict cleared", took, "")
+	if got := overlapOf(st, file); !equal(got, []string{"feat/a", "feat/b"}) {
+		t.Fatalf("scenario 2: overlap on %s = %q, want feat/a and feat/b\n%s", file, got, describe(st))
+	}
+	if after := h.gitState(); after != before {
+		t.Fatalf("scenario 2: a merge or commit happened:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	h.checkExit(0)
+
+	// Scenario 3a: main moves on with a change to the line A is changing.
+	start = time.Now()
+	h.r.Write(h.r.Dir, file, calc(map[int]string{2: "func f02() int { return 2000 } // main"}))
+	h.r.Commit(h.r.Dir, "main changes f02")
+	st, took, _ = h.poll("conflict between A and main", start, func(st daemon.Status) bool { return len(st.Conflicts) > 0 })
+	record("3a. conflict A vs main", took, "")
+	if got, want := conflicts(st), []string{"feat/a vs main: calc.go (content)"}; !equal(got, want) {
+		t.Fatalf("scenario 3a conflicts = %q, want %q", got, want)
+	}
+	h.checkExit(1)
+
+	// Scenario 3b: A drops its change, catches up with main, then A and B
+	// change the same line differently. A's work is merged into main: the
+	// A x B conflict must turn into B vs main, with no status in between
+	// that shows no conflict.
+	h.r.Write(h.a, file, calc(nil))
+	h.r.Run(h.a, "merge", "-q", "--ff-only", "main")
+	start = time.Now()
+	h.poll("no conflict once A caught up with main", start, func(st daemon.Status) bool { return len(st.Conflicts) == 0 })
+	h.r.Write(h.a, file, calc(map[int]string{2: "func f02() int { return 2000 } // main", 12: "func f12() int { return 1200 } // A"}))
+	h.r.Write(h.b, file, calc(map[int]string{12: "func f12() int { return -12 } // B", 19: "func f19() int { return -19 } // B"}))
+	start = time.Now()
+	st, _, _ = h.poll("conflict between A and B", start, func(st daemon.Status) bool { return len(st.Conflicts) > 0 })
+	if got, want := conflicts(st), []string{"feat/a x feat/b: calc.go (content)"}; !equal(got, want) {
+		t.Fatalf("scenario 3b conflicts before the merge = %q, want %q", got, want)
+	}
+	h.r.Commit(h.a, "A's work")
+	h.poll("the A x B conflict after A's commit", time.Now(), func(st daemon.Status) bool {
+		return changedSince(st, "feat/a", time.Time{}) && len(st.Conflicts) == 1 && !st.Conflicts[0].B.Base
+	})
+	logFrom := len(h.log())
+	start = time.Now()
+	h.r.Run(h.r.Dir, "merge", "-q", "--ff-only", "feat/a")
+	st, took, seen := h.poll("B vs main after A's work landed", start, func(st daemon.Status) bool {
+		got := conflicts(st)
+		return len(got) == 1 && got[0] == "feat/b vs main: calc.go (content)"
+	})
+	record("3b. A lands on main: B vs main", took, fmt.Sprintf(" (%d status reads, none without a conflict)", len(seen)))
+	for _, s := range seen {
+		if len(s.Conflicts) == 0 {
+			t.Fatalf("scenario 3b: a status showed no conflict while A x B became B vs main:\n%s", describe(s))
+		}
+	}
+	// Status reads are samples; the daemon log has one line per result.
+	results := 0
+	for _, line := range strings.Split(h.log()[logFrom:], "\n") {
+		if strings.Contains(line, " | conflicts: ") {
+			results++
+			if strings.HasSuffix(line, " | conflicts: none") {
+				t.Fatalf("scenario 3b: a result reported no conflict while A x B became B vs main:\n%s", line)
+			}
+		}
+	}
+	if results == 0 {
+		t.Fatalf("scenario 3b: no results logged after the merge; log:\n%s", h.log())
+	}
+	record("", 0, fmt.Sprintf("     (and %d daemon results, none without a conflict)", results))
+	h.checkExit(1)
+}
+
+func equal(a, b []string) bool {
+	return strings.Join(a, "\x00") == strings.Join(b, "\x00") && len(a) == len(b)
+}
