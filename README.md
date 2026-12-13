@@ -24,6 +24,7 @@ make lint             # go vet ./...
 | `internal/gitx/` | The only place git runs: subcommand allowlist, timeouts, clean environment |
 | `internal/gittest/` | Test-only helpers that build throwaway repos with isolated git config |
 | `internal/watcher/` | Detects changes in each agent's worktree using file events, no polling; worktree discovery and change snapshots |
+| `internal/overlap/` | In-memory index of which agents are changing which files; safe for concurrent use |
 | `internal/claims/` | Who owns what; append-only log under `refs/enodia/` |
 | `internal/merge/` | Background test merges via `git merge-tree --write-tree` |
 | `internal/daemon/` | Long-lived process; in-memory state; local Unix socket |
