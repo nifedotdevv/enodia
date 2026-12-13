@@ -1,0 +1,23 @@
+# Build output
+bin/
+
+# Coverage and test output
+*.out
+*.cover
+*.coverprofile
+coverage.*
+*.test
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+.zed/
+.fleet/

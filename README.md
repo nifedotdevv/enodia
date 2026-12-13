@@ -1,0 +1,36 @@
+# Enodia
+
+Enodia is a coordination layer for parallel AI coding agents. It is a single Go binary that runs a local daemon beside agents such as Claude Code, Codex and Cursor. It watches each agent's git worktree, tracks who owns which files, test-merges branches in the background with `git merge-tree`, and warns agents through harness hooks before they edit, so parallel agents stop duplicating work and breaking each other's code.
+
+> **Status:** early development. Only `enodia version` and `enodia doctor` work; every other command prints "not implemented yet".
+
+## Dev quick start
+
+Requires Go 1.24+ and git 2.38+.
+
+```sh
+make build            # builds bin/enodia
+make test             # go test ./...
+make lint             # go vet ./...
+./bin/enodia doctor   # checks git version and that you're in a git repo
+./bin/enodia version
+```
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/enodia/` | CLI entry point (`init`, `up`, `status`, `claim`, `install`, `doctor`, `version`, `help`) |
+| `internal/watcher/` | Detects changes in each agent's worktree using file events, no polling |
+| `internal/claims/` | Who owns what; append-only log under `refs/enodia/` |
+| `internal/merge/` | Background test merges via `git merge-tree --write-tree` |
+| `internal/daemon/` | Long-lived process; in-memory state; local Unix socket |
+| `internal/hooks/` | Per-harness hook adapters (Claude Code first); fail open |
+| `internal/mcp/` | MCP server: `claim`, `who_owns`, `peers`, `report_done` |
+| `docs/` | Product and research docs |
+
+## Docs
+
+- [Docs index](docs/README.md)
+- [Product requirements (PRD)](docs/PRD.md)
+- [Research review](docs/research-review.md)
