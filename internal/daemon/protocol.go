@@ -82,8 +82,9 @@ type Status struct {
 
 // AgentRef names an agent.
 type AgentRef struct {
-	ID   string `json:"id"` // worktree path
+	ID   string `json:"id"` // worktree path; for the base branch, "base:" and its name
 	Name string `json:"name"`
+	Base bool   `json:"base,omitempty"` // the base branch, not an agent
 }
 
 // AgentStatus is one agent's current work.

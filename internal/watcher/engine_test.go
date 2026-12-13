@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -729,7 +730,8 @@ func TestEngineBaseMoveRechecks(t *testing.T) {
 	r := engineRepo(t)
 	a := r.AddWorktree("agent-a", "feat/a")
 	b := r.AddWorktree("agent-b", "feat/b")
-	h := newHarness(t, r, nil)
+	var diffs atomic.Int64
+	h := newHarness(t, r, countBaseDiffs(&diffs))
 	h.settle("feat/a", "feat/b")
 
 	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
@@ -738,8 +740,14 @@ func TestEngineBaseMoveRechecks(t *testing.T) {
 	h.waitFor(0, 4*time.Second, "with the conflict", func(res Result) bool { return len(res.Conflicts) == 1 })
 	time.Sleep(500 * time.Millisecond)
 
+	if got := diffs.Load(); got != 0 {
+		t.Errorf("%d base diffs before main moved, want 0", got)
+	}
+
 	// main moves forward with an unrelated commit: both agents are
-	// re-snapshotted and the pair is checked again, once.
+	// re-snapshotted and the pair is checked again, once. Main changed
+	// none of the agents' files, so neither is merged with main, and the
+	// files main changed are listed once for the merge base both share.
 	checks, snapsA, snapsB := h.checks.Load(), h.snapshotCount("feat/a"), h.snapshotCount("feat/b")
 	from := h.mark()
 	r.Write(r.Dir, "unrelated.txt", "x\n")
@@ -749,16 +757,109 @@ func TestEngineBaseMoveRechecks(t *testing.T) {
 	if got := h.checks.Load() - checks; got != 1 {
 		t.Errorf("%d merge checks after main moved, want 1", got)
 	}
+	if got := diffs.Load(); got != 1 {
+		t.Errorf("%d base diffs after main moved, want 1 (cached per merge base and tip)", got)
+	}
 	if h.snapshotCount("feat/a") == snapsA || h.snapshotCount("feat/b") == snapsB {
 		t.Errorf("agents were not re-snapshotted after main moved:\n%s", h.dump())
 	}
+	for _, res := range h.resultsSince(from) {
+		if len(res.Conflicts) != 1 || res.Conflicts[0].B.Base {
+			t.Fatalf("the A x B conflict should stay, alone, while main moves: %s\n%s", res, h.dump())
+		}
+	}
 
-	// main takes A's work: A has nothing left to merge.
+	// main takes A's work. A has nothing left to merge, so A x B goes, but
+	// B still conflicts with main: B vs main replaces A x B, with no
+	// moment where no conflict is reported.
 	from = h.mark()
+	start := time.Now()
 	r.Run(r.Dir, "merge", "--no-edit", "feat/a")
 	h.waitFor(from, 3*time.Second, "for A's merged work to drop out", func(res Result) bool {
-		return res.Kind == ResultUpdated && res.Agent.Name == "feat/a" && !hasChange(res, "shared.go") &&
-			len(res.Overlaps) == 0 && len(res.Conflicts) == 0
+		return res.Kind == ResultUpdated && res.Agent.Name == "feat/a" && !hasChange(res, "shared.go")
+	})
+	final := h.waitFor(from, 4*time.Second, "for B vs main to replace A x B", func(res Result) bool {
+		return len(res.Overlaps) == 0 && len(res.Conflicts) == 1 && res.Conflicts[0].B.Base
+	})
+	t.Logf("B vs main reported %s after main took A's work", time.Since(start).Round(time.Millisecond))
+	cf := final.Conflicts[0]
+	if cf.A.Name != "feat/b" || cf.B.Name != "main" || fmt.Sprint(cf.Files) != "[{shared.go content}]" {
+		t.Errorf("conflict = %+v, want feat/b vs main on shared.go (content)", cf)
+	}
+	for _, res := range h.resultsSince(from) {
+		if len(res.Conflicts) == 0 {
+			t.Fatalf("a result reported no conflict while A x B became B vs main: %s\n%s", res, h.dump())
+		}
+	}
+}
+
+// countBaseDiffs counts how often the engine lists the files the base
+// branch changed since an agent's merge base.
+func countBaseDiffs(n *atomic.Int64) func(*Engine) {
+	return func(e *Engine) {
+		diff := e.baseDiff
+		e.baseDiff = func(ctx context.Context, from, to string) map[string]bool {
+			n.Add(1)
+			return diff(ctx, from, to)
+		}
+	}
+}
+
+// TestEngineBaseConflict: main moves on with a change that conflicts with
+// an agent's uncommitted work, and the agent is reported as conflicting
+// with main. Its later edits are checked against main again, re-using the
+// list of files main changed, and the conflict goes when the agent's work
+// no longer touches main's change.
+func TestEngineBaseConflict(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	var diffs atomic.Int64
+	h := newHarness(t, r, countBaseDiffs(&diffs))
+	h.settle("feat/a")
+
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
+	h.waitFor(0, 3*time.Second, "for A's edit", updatedWith("feat/a", "shared.go"))
+	if diffs.Load() != 0 || h.checks.Load() != 0 {
+		t.Fatalf("%d base diffs and %d checks while main had not moved, want none", diffs.Load(), h.checks.Load())
+	}
+
+	from := h.mark()
+	start := time.Now()
+	r.Write(r.Dir, "shared.go", lines12(map[int]string{4: "main"}))
+	r.Commit(r.Dir, "main changes line 4")
+	res := h.waitFor(from, 4*time.Second, "for feat/a vs main", func(res Result) bool { return len(res.Conflicts) == 1 })
+	t.Logf("conflict with main reported %s after the commit", time.Since(start).Round(time.Millisecond))
+	cf := res.Conflicts[0]
+	want := merge.Conflict{
+		A:     merge.AgentRef{ID: a, Name: "feat/a"},
+		B:     merge.AgentRef{ID: "base:main", Name: "main", Base: true},
+		Files: []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent}},
+	}
+	if !reflect.DeepEqual(cf, want) {
+		t.Errorf("conflict = %+v, want %+v", cf, want)
+	}
+	if got := res.String(); !strings.Contains(got, "conflicts: feat/a vs main: shared.go (content)") {
+		t.Errorf("result line %q should name the conflict with main", got)
+	}
+
+	// Another edit by A is checked against main again; the files main
+	// changed since A's merge base are not listed again.
+	checks := h.checks.Load()
+	from = h.mark()
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A", 10: "A ten"}))
+	h.waitFor(from, 3*time.Second, "for the re-check of A's new edit", func(res Result) bool { return res.Kind == ResultChecked })
+	if got := h.checks.Load() - checks; got != 1 {
+		t.Errorf("%d merge checks after A's edit, want 1", got)
+	}
+	if got := diffs.Load(); got != 1 {
+		t.Errorf("%d base diffs, want 1 (cached per merge base and tip)", got)
+	}
+
+	// A undoes its work: nothing left to conflict with main.
+	from = h.mark()
+	r.Write(a, "shared.go", lines12(nil))
+	h.waitFor(from, 3*time.Second, "for the conflict with main to go", func(res Result) bool {
+		return res.Kind == ResultUpdated && len(res.Changes) == 0 && len(res.Conflicts) == 0
 	})
 }
 

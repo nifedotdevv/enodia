@@ -119,7 +119,11 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 		fmt.Fprintf(w, "Conflicts (%d)\n", len(st.Conflicts))
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, cf := range st.Conflicts {
-			fmt.Fprintf(tw, "  %s\t%s\t%s x %s\n", clean(cf.Type), clean(cf.File), clean(cf.A.Name), clean(cf.B.Name))
+			with := "x" // two agents
+			if cf.B.Base {
+				with = "vs" // an agent and the base branch
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s %s %s\n", clean(cf.Type), clean(cf.File), clean(cf.A.Name), with, clean(cf.B.Name))
 		}
 		tw.Flush()
 	}

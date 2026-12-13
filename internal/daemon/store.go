@@ -157,7 +157,7 @@ func (s *store) status(now time.Time) Status {
 		for _, f := range c.Files {
 			st.Conflicts = append(st.Conflicts, ConflictStatus{
 				Type: string(f.Type), File: f.Path,
-				A: AgentRef{ID: c.A.ID, Name: c.A.Name}, B: AgentRef{ID: c.B.ID, Name: c.B.Name},
+				A: AgentRef{ID: c.A.ID, Name: c.A.Name, Base: c.A.Base}, B: AgentRef{ID: c.B.ID, Name: c.B.Name, Base: c.B.Base},
 			})
 		}
 	}
