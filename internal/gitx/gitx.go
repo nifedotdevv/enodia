@@ -42,18 +42,19 @@ func New() *Git { return &Git{} }
 // allowed lists the subcommands gitx may run. A true value means the
 // subcommand writes to an index and needs a temporary GIT_INDEX_FILE.
 var allowed = map[string]bool{
-	"worktree":    false, // "worktree list" only; checked below
-	"rev-parse":   false,
-	"merge-base":  false,
-	"diff":        false,
-	"ls-files":    false,
-	"status":      false,
-	"read-tree":   true,
-	"add":         true,
-	"write-tree":  false,
-	"merge-tree":  false,
-	"cat-file":    false,
-	"commit-tree": false, // only with --no-gpg-sign; checked below
+	"worktree":     false, // "worktree list" only; checked below
+	"rev-parse":    false,
+	"merge-base":   false,
+	"diff":         false,
+	"ls-files":     false,
+	"status":       false,
+	"read-tree":    true,
+	"add":          true,
+	"write-tree":   false,
+	"merge-tree":   false,
+	"cat-file":     false,
+	"check-ignore": false,
+	"commit-tree":  false, // only with --no-gpg-sign; checked below
 }
 
 // strippedEnv lists inherited variables that would point git at a different
@@ -109,6 +110,8 @@ type Opts struct {
 	Env []string
 	// Timeout bounds this call; Git.Timeout (or DefaultTimeout) if zero.
 	Timeout time.Duration
+	// Stdin is fed to git's standard input; git reads an empty input if nil.
+	Stdin []byte
 }
 
 // Run runs `git -C dir args...` and returns its stdout. When git exits
@@ -125,19 +128,19 @@ func (g *Git) RunWith(ctx context.Context, dir string, opts Opts, args ...string
 	if err := checkAllowed(args, callEnv); err != nil {
 		return nil, &Error{Dir: dir, Args: args, ExitCode: -1, Err: err}
 	}
-	return g.exec(ctx, dir, callEnv, opts.Timeout, append([]string{"-C", dir}, args...))
+	return g.exec(ctx, dir, callEnv, opts.Timeout, opts.Stdin, append([]string{"-C", dir}, args...))
 }
 
 // Version runs `git --version` and parses the result.
 func (g *Git) Version(ctx context.Context) (Version, error) {
-	out, err := g.exec(ctx, "", g.Env, 0, []string{"--version"})
+	out, err := g.exec(ctx, "", g.Env, 0, nil, []string{"--version"})
 	if err != nil {
 		return Version{}, err
 	}
 	return ParseVersion(string(out))
 }
 
-func (g *Git) exec(ctx context.Context, dir string, env []string, timeout time.Duration, argv []string) ([]byte, error) {
+func (g *Git) exec(ctx context.Context, dir string, env []string, timeout time.Duration, stdin []byte, argv []string) ([]byte, error) {
 	if timeout <= 0 {
 		timeout = g.Timeout
 	}
@@ -154,6 +157,9 @@ func (g *Git) exec(ctx context.Context, dir string, env []string, timeout time.D
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Env = buildEnv(os.Environ(), env)
 	cmd.WaitDelay = time.Second // don't hang on pipes after a kill
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -28,6 +28,7 @@ func TestCheckAllowed(t *testing.T) {
 		{"write-tree", []string{"write-tree"}, nil, true},
 		{"merge-tree", []string{"merge-tree", "--write-tree", "a", "b"}, nil, true},
 		{"cat-file", []string{"cat-file", "-t", "HEAD"}, nil, true},
+		{"check-ignore", []string{"check-ignore", "-z", "--stdin"}, nil, true},
 		{"add with temp index", []string{"add", "-A"}, []string{tempIndex}, true},
 		{"read-tree with temp index", []string{"read-tree", "HEAD"}, []string{tempIndex}, true},
 		{"commit-tree without signing", []string{"commit-tree", "abc", "-p", "def", "--no-gpg-sign", "-m", "x"}, nil, true},
@@ -170,6 +171,22 @@ func TestExitCodeAndStdoutOnFailure(t *testing.T) {
 	_, err = (&Git{Bin: fake}).Run(context.Background(), dir, "push")
 	if !errors.As(err, &gerr) || gerr.ExitCode != -1 {
 		t.Fatalf("refused command: err = %v, want ExitCode -1", err)
+	}
+}
+
+func TestStdin(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "git")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := &Git{Bin: fake}
+	out, err := g.RunWith(context.Background(), dir, Opts{Stdin: []byte("a\x00b c\x00")}, "check-ignore", "-z", "--stdin")
+	if err != nil || string(out) != "a\x00b c\x00" {
+		t.Fatalf("out = %q, err = %v; want stdin echoed", out, err)
+	}
+	if out, err := g.Run(context.Background(), dir, "check-ignore", "--stdin"); err != nil || len(out) != 0 {
+		t.Fatalf("no stdin: out = %q, err = %v; want empty", out, err)
 	}
 }
 
