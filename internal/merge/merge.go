@@ -11,7 +11,6 @@ import (
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
 	"github.com/nifedotdevv/enodia/internal/overlap"
-	"github.com/nifedotdevv/enodia/internal/watcher"
 )
 
 // Timeout bounds each merge-tree call; merging large trees can be slow.
@@ -30,6 +29,15 @@ var snapshotEnv = []string{
 	"GIT_COMMITTER_DATE=2000-01-01T00:00:00+0000",
 }
 
+// Side is one agent's current work, as merge checks need it.
+type Side struct {
+	ID   string // agent ID (absolute worktree path)
+	Name string // display name
+	Dir  string // worktree folder to run git in
+	Head string // commit checked out
+	Tree string // snapshot tree of the full working state
+}
+
 // AgentRef identifies an agent in a result.
 type AgentRef struct {
 	ID   string // absolute worktree path
@@ -43,72 +51,93 @@ type Conflict struct {
 	Files []string // conflicted files, sorted
 }
 
-// Check test-merges the snapshots of every pair of agents that the overlap
-// index says share a file, and returns the pairs that conflict. Pairs that
-// share nothing are never merged. snaps maps agent ID to its latest
-// snapshot; a pair missing a snapshot is skipped. A failed pair does not
-// stop the others: its error is joined into the returned error, alongside
-// any conflicts found.
-func Check(ctx context.Context, g *gitx.Git, ix *overlap.Index, snaps map[string]watcher.Snapshot) ([]Conflict, error) {
-	commits := map[string]string{} // agent ID → snapshot commit, made once per check
-	commitFor := func(s watcher.Snapshot) (string, error) {
-		if c, ok := commits[s.Agent.ID]; ok {
-			return c, nil
-		}
-		c, err := SnapshotCommit(ctx, g, s)
-		if err == nil {
-			commits[s.Agent.ID] = c
-		}
-		return c, err
-	}
+// PairResult is the outcome of test-merging one pair of agents.
+type PairResult struct {
+	A, B  AgentRef // A.ID < B.ID
+	Files []string // conflicted files, sorted; empty when the merge is clean
+	Err   error    // set if the pair could not be checked
+}
 
+// Conflict returns the result as a Conflict, and false if the pair merged
+// cleanly or could not be checked.
+func (r PairResult) Conflict() (Conflict, bool) {
+	if r.Err != nil || len(r.Files) == 0 {
+		return Conflict{}, false
+	}
+	return Conflict{A: r.A, B: r.B, Files: r.Files}, true
+}
+
+// Check test-merges every pair of agents that the overlap index says share
+// a file and returns the pairs that conflict. Pairs that share nothing are
+// never merged. Failed pairs do not stop the others: their errors are
+// joined into the returned error, alongside any conflicts found.
+func Check(ctx context.Context, g *gitx.Git, ix *overlap.Index, sides map[string]Side) ([]Conflict, error) {
 	var (
 		conflicts []Conflict
 		errs      []error
 	)
-	for _, p := range ix.Pairs() {
-		if err := ctx.Err(); err != nil {
-			return conflicts, errors.Join(append(errs, err)...)
-		}
-		sa, okA := snaps[p.A]
-		sb, okB := snaps[p.B]
-		if !okA || !okB {
-			continue
-		}
-		ca, err := commitFor(sa)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		cb, err := commitFor(sb)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		files, err := MergeCommits(ctx, g, sa.Agent.Worktree.Path, ca, cb)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("merging %s with %s: %w", sa.Agent.Name, sb.Agent.Name, err))
-			continue
-		}
-		if len(files) > 0 {
-			conflicts = append(conflicts, Conflict{
-				A:     AgentRef{ID: sa.Agent.ID, Name: sa.Agent.Name},
-				B:     AgentRef{ID: sb.Agent.ID, Name: sb.Agent.Name},
-				Files: files,
-			})
+	for _, r := range CheckPairs(ctx, g, ix.Pairs(), sides) {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		} else if c, ok := r.Conflict(); ok {
+			conflicts = append(conflicts, c)
 		}
 	}
 	return conflicts, errors.Join(errs...)
 }
 
+// CheckPairs test-merges the given pairs one at a time, in order, and
+// returns one result per pair checked. sides maps agent ID to its current
+// work; a pair missing a side is skipped. If ctx is cancelled, the
+// remaining pairs are returned with ctx's error.
+func CheckPairs(ctx context.Context, g *gitx.Git, pairs []overlap.Pair, sides map[string]Side) []PairResult {
+	commits := map[string]string{} // agent ID → snapshot commit, made once per call
+	commitFor := func(s Side) (string, error) {
+		if c, ok := commits[s.ID]; ok {
+			return c, nil
+		}
+		c, err := SnapshotCommit(ctx, g, s)
+		if err == nil {
+			commits[s.ID] = c
+		}
+		return c, err
+	}
+
+	var out []PairResult
+	for _, p := range pairs {
+		sa, okA := sides[p.A]
+		sb, okB := sides[p.B]
+		if !okA || !okB {
+			continue
+		}
+		r := PairResult{A: AgentRef{ID: sa.ID, Name: sa.Name}, B: AgentRef{ID: sb.ID, Name: sb.Name}}
+		if r.Err = ctx.Err(); r.Err != nil {
+			out = append(out, r)
+			continue
+		}
+		ca, err := commitFor(sa)
+		if err == nil {
+			var cb string
+			if cb, err = commitFor(sb); err == nil {
+				r.Files, err = MergeCommits(ctx, g, sa.Dir, ca, cb)
+			}
+		}
+		if err != nil {
+			r.Err = fmt.Errorf("merging %s with %s: %w", sa.Name, sb.Name, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // SnapshotCommit wraps a snapshot's tree in a commit whose parent is the
 // agent's HEAD, because merge-tree merges commits, not trees. The commit is
 // never signed and gets no ref; it is only an object, cleared by git gc.
-func SnapshotCommit(ctx context.Context, g *gitx.Git, s watcher.Snapshot) (string, error) {
-	out, err := g.RunWith(ctx, s.Agent.Worktree.Path, gitx.Opts{Env: snapshotEnv},
+func SnapshotCommit(ctx context.Context, g *gitx.Git, s Side) (string, error) {
+	out, err := g.RunWith(ctx, s.Dir, gitx.Opts{Env: snapshotEnv},
 		"commit-tree", s.Tree, "-p", s.Head, "--no-gpg-sign", "-m", "enodia-snapshot")
 	if err != nil {
-		return "", fmt.Errorf("snapshot commit for %s: %w", s.Agent.Name, err)
+		return "", fmt.Errorf("snapshot commit for %s: %w", s.Name, err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }

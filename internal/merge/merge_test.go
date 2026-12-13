@@ -1,4 +1,4 @@
-package merge
+package merge_test
 
 import (
 	"context"
@@ -13,41 +13,10 @@ import (
 
 	"github.com/nifedotdevv/enodia/internal/gittest"
 	"github.com/nifedotdevv/enodia/internal/gitx"
+	"github.com/nifedotdevv/enodia/internal/merge"
 	"github.com/nifedotdevv/enodia/internal/overlap"
 	"github.com/nifedotdevv/enodia/internal/watcher"
 )
-
-func TestParseMergeTree(t *testing.T) {
-	tree := strings.Repeat("a", 40)
-	tests := []struct {
-		name    string
-		in      string
-		want    []string
-		wantErr bool
-	}{
-		{"clean", tree + "\x00", nil, false},
-		{"conflicts with messages", tree + "\x00z.go\x00a.go\x00\x001\x00a.go\x00CONFLICT (contents)\x00Merge conflict in a.go\n\x00", []string{"a.go", "z.go"}, false},
-		{"conflicts without messages", tree + "\x00b.go\x00", []string{"b.go"}, false},
-		{"duplicates removed", tree + "\x00a.go\x00a.go\x00\x00", []string{"a.go"}, false},
-		{"odd file names", tree + "\x00dir/a b.go\x00new\nline\x00\x00", []string{"dir/a b.go", "new\nline"}, false},
-		{"sha256 tree", strings.Repeat("b", 64) + "\x00x\x00\x00", []string{"x"}, false},
-		{"empty output", "", nil, true},
-		{"not an ID", "merge-tree: nonexistent - not something we can merge\n", nil, true},
-		{"short ID", "abc123\x00", nil, true},
-		{"uppercase ID", strings.Repeat("A", 40) + "\x00", nil, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseMergeTree([]byte(tt.in))
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
 
 // lines builds a file of n numbered lines; edits replace whole lines.
 func lines(n int, edits map[int]string) string {
@@ -75,8 +44,8 @@ func setup(t *testing.T) (r *gittest.Repo, a, b, c string) {
 }
 
 // state snapshots every agent and fills an overlap index, as the daemon
-// will.
-func state(t *testing.T, r *gittest.Repo) (*overlap.Index, map[string]watcher.Snapshot) {
+// will, returning each agent's merge input by ID.
+func state(t *testing.T, r *gittest.Repo) (*overlap.Index, map[string]merge.Side) {
 	t.Helper()
 	ctx := context.Background()
 	wts, err := watcher.DiscoverWorktrees(ctx, r.Git(), r.Dir)
@@ -84,20 +53,20 @@ func state(t *testing.T, r *gittest.Repo) (*overlap.Index, map[string]watcher.Sn
 		t.Fatal(err)
 	}
 	ix := overlap.New()
-	snaps := map[string]watcher.Snapshot{}
+	sides := map[string]merge.Side{}
 	for _, a := range watcher.Agents(wts, watcher.Config{}) {
 		s, err := watcher.TakeSnapshot(ctx, r.Git(), a, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		snaps[a.ID] = s
+		sides[a.ID] = merge.Side{ID: a.ID, Name: a.Name, Dir: a.Worktree.Path, Head: s.Head, Tree: s.Tree}
 		ix.Update(a.ID, s.Paths())
 	}
-	return ix, snaps
+	return ix, sides
 }
 
 // names reduces conflicts to "A|B|files" strings for easy comparison.
-func names(cs []Conflict) []string {
+func names(cs []merge.Conflict) []string {
 	var out []string
 	for _, c := range cs {
 		out = append(out, c.A.Name+"|"+c.B.Name+"|"+strings.Join(c.Files, ","))
@@ -116,8 +85,8 @@ func TestCommittedConflict(t *testing.T) {
 	r.Write(c, "c-only.txt", "c changed\n")
 	r.Commit(c, "c")
 
-	ix, snaps := state(t, r)
-	conflicts, err := Check(context.Background(), r.Git(), ix, snaps)
+	ix, sides := state(t, r)
+	conflicts, err := merge.Check(context.Background(), r.Git(), ix, sides)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +94,7 @@ func TestCommittedConflict(t *testing.T) {
 	if got := names(conflicts); !reflect.DeepEqual(got, want) {
 		t.Fatalf("conflicts = %q, want %q", got, want)
 	}
-	if conflicts[0].A.ID != snaps[conflicts[0].A.ID].Agent.ID || conflicts[0].A.ID >= conflicts[0].B.ID {
+	if conflicts[0].A.ID != sides[conflicts[0].A.ID].ID || conflicts[0].A.ID >= conflicts[0].B.ID {
 		t.Errorf("agent IDs not set or not ordered: %+v", conflicts[0])
 	}
 }
@@ -137,11 +106,11 @@ func TestOverlapWithoutConflict(t *testing.T) {
 	r.Write(b, "shared.go", lines(12, map[int]string{12: "B at the bottom"}))
 	r.Commit(b, "b")
 
-	ix, snaps := state(t, r)
+	ix, sides := state(t, r)
 	if ov := ix.Overlaps(); len(ov) != 1 || ov[0].File != "shared.go" {
 		t.Fatalf("test setup: overlaps = %v, want shared.go", ov)
 	}
-	conflicts, err := Check(context.Background(), r.Git(), ix, snaps)
+	conflicts, err := merge.Check(context.Background(), r.Git(), ix, sides)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,8 +125,8 @@ func TestUncommittedConflict(t *testing.T) {
 	r.Write(b, "shared.go", lines(12, map[int]string{3: "B, not committed"}))
 	r.Write(b, "new-in-b.go", "untracked\n")
 
-	ix, snaps := state(t, r)
-	conflicts, err := Check(context.Background(), r.Git(), ix, snaps)
+	ix, sides := state(t, r)
+	conflicts, err := merge.Check(context.Background(), r.Git(), ix, sides)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,10 +179,10 @@ func TestNonOverlappingPairsAreNeverMerged(t *testing.T) {
 		r.Write(a, "shared.go", lines(12, map[int]string{1: "A"}))
 		r.Write(b, "shared.go", lines(12, map[int]string{1: "B"}))
 		r.Write(c, "c-only.txt", "c changed\n")
-		ix, snaps := state(t, r)
+		ix, sides := state(t, r)
 
 		g, calls := loggingGit(t, r)
-		conflicts, err := Check(context.Background(), g, ix, snaps)
+		conflicts, err := merge.Check(context.Background(), g, ix, sides)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +192,7 @@ func TestNonOverlappingPairsAreNeverMerged(t *testing.T) {
 		if n, _ := countCalls(calls(), "merge-tree"); n != 1 {
 			t.Errorf("merge-tree ran %d times, want 1:\n%s", n, strings.Join(calls(), "\n"))
 		}
-		cSnap := snaps[filepath.Clean(c)]
+		cSnap := sides[filepath.Clean(c)]
 		if _, commitTrees := countCalls(calls(), "commit-tree"); len(commitTrees) != 2 {
 			t.Errorf("commit-tree calls = %q, want 2 (A and B)", commitTrees)
 		} else {
@@ -240,10 +209,10 @@ func TestNonOverlappingPairsAreNeverMerged(t *testing.T) {
 		r.Write(a, "shared.go", lines(12, map[int]string{1: "A"}))
 		r.Write(b, "pkg/two.go", lines(12, map[int]string{1: "B"}))
 		r.Write(c, "c-only.txt", "c changed\n")
-		ix, snaps := state(t, r)
+		ix, sides := state(t, r)
 
 		g, calls := loggingGit(t, r)
-		conflicts, err := Check(context.Background(), g, ix, snaps)
+		conflicts, err := merge.Check(context.Background(), g, ix, sides)
 		if err != nil || len(conflicts) != 0 {
 			t.Fatalf("conflicts = %q, err = %v; want none", names(conflicts), err)
 		}
@@ -263,7 +232,7 @@ func TestCheckLeavesRepoUntouched(t *testing.T) {
 	r.Write(b, "shared.go", lines(12, map[int]string{1: "B"}))
 	r.Write(b, "pkg/two.go", lines(12, map[int]string{2: "B, staged"}))
 	r.Run(b, "add", "pkg/two.go")
-	ix, snaps := state(t, r)
+	ix, sides := state(t, r)
 
 	type wtState struct{ status, head, index string }
 	record := func() (string, map[string]wtState) {
@@ -285,7 +254,7 @@ func TestCheckLeavesRepoUntouched(t *testing.T) {
 	refsBefore, before := record()
 
 	for i := 0; i < 2; i++ {
-		conflicts, err := Check(context.Background(), r.Git(), ix, snaps)
+		conflicts, err := merge.Check(context.Background(), r.Git(), ix, sides)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +288,7 @@ func TestCheckLeavesRepoUntouched(t *testing.T) {
 func TestSnapshotCommitIgnoresUserConfig(t *testing.T) {
 	r, a, _, _ := setup(t)
 	r.Write(a, "shared.go", lines(12, map[int]string{1: "A"}))
-	_, snaps := state(t, r)
+	_, sides := state(t, r)
 	for _, kv := range [][2]string{
 		{"user.useConfigOnly", "true"},
 		{"commit.gpgsign", "true"},
@@ -331,13 +300,13 @@ func TestSnapshotCommitIgnoresUserConfig(t *testing.T) {
 	r.Run(r.Dir, "config", "--local", "--unset", "user.name")
 	r.Run(r.Dir, "config", "--local", "--unset", "user.email")
 
-	s := snaps[filepath.Clean(a)]
+	s := sides[filepath.Clean(a)]
 	ctx := context.Background()
-	c1, err := SnapshotCommit(ctx, r.Git(), s)
+	c1, err := merge.SnapshotCommit(ctx, r.Git(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2, err := SnapshotCommit(ctx, r.Git(), s)
+	c2, err := merge.SnapshotCommit(ctx, r.Git(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +333,7 @@ func TestSnapshotCommitIgnoresUserConfig(t *testing.T) {
 func TestMergeCommitsBadRevision(t *testing.T) {
 	r, a, _, _ := setup(t)
 	head := r.Run(a, "rev-parse", "HEAD")
-	files, err := MergeCommits(context.Background(), r.Git(), a, head, "no-such-commit")
+	files, err := merge.MergeCommits(context.Background(), r.Git(), a, head, "no-such-commit")
 	if err == nil || files != nil {
 		t.Fatalf("files = %q, err = %v; want an error, not conflicts", files, err)
 	}
@@ -379,7 +348,7 @@ func TestCheckSkipsAgentsWithoutSnapshots(t *testing.T) {
 	ix.Update("/wt/b", []string{"x.go"})
 	// A missing binary proves no git call is attempted.
 	g := &gitx.Git{Bin: "/nonexistent/git"}
-	conflicts, err := Check(context.Background(), g, ix, map[string]watcher.Snapshot{})
+	conflicts, err := merge.Check(context.Background(), g, ix, map[string]merge.Side{})
 	if err != nil || len(conflicts) != 0 {
 		t.Fatalf("conflicts = %v, err = %v; want nothing", conflicts, err)
 	}
@@ -389,20 +358,51 @@ func TestCheckReportsFailuresAndCancellation(t *testing.T) {
 	r, a, b, _ := setup(t)
 	r.Write(a, "shared.go", lines(12, map[int]string{1: "A"}))
 	r.Write(b, "shared.go", lines(12, map[int]string{1: "B"}))
-	ix, snaps := state(t, r)
+	ix, sides := state(t, r)
 
-	broken := map[string]watcher.Snapshot{}
-	for id, s := range snaps {
+	broken := map[string]merge.Side{}
+	for id, s := range sides {
 		s.Tree = strings.Repeat("0", 40) // no such tree
 		broken[id] = s
 	}
-	if _, err := Check(context.Background(), r.Git(), ix, broken); err == nil {
+	if _, err := merge.Check(context.Background(), r.Git(), ix, broken); err == nil {
 		t.Error("want an error when a snapshot commit cannot be made")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Check(ctx, r.Git(), ix, snaps); !errors.Is(err, context.Canceled) {
+	if _, err := merge.Check(ctx, r.Git(), ix, sides); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled check: err = %v, want context.Canceled", err)
+	}
+}
+
+func TestCheckPairsReportsEveryPair(t *testing.T) {
+	r, a, b, c := setup(t)
+	r.Write(a, "shared.go", lines(12, map[int]string{1: "A"}))
+	r.Write(b, "shared.go", lines(12, map[int]string{1: "B"}))
+	r.Write(c, "shared.go", lines(12, map[int]string{12: "C"}))
+	ix, sides := state(t, r)
+
+	results := merge.CheckPairs(context.Background(), r.Git(), ix.Pairs(), sides)
+	var got []string
+	for _, res := range results {
+		if res.Err != nil {
+			t.Fatalf("%s/%s: %v", res.A.Name, res.B.Name, res.Err)
+		}
+		_, conflicted := res.Conflict()
+		got = append(got, fmt.Sprintf("%s|%s|%s|%v", res.A.Name, res.B.Name, strings.Join(res.Files, ","), conflicted))
+	}
+	want := []string{
+		"feat/a|feat/b|shared.go|true",
+		"feat/a|feat/c||false",
+		"feat/b|feat/c||false",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("results = %q, want %q", got, want)
+	}
+
+	// Only the pairs passed in are checked.
+	if n := len(merge.CheckPairs(context.Background(), r.Git(), ix.Pairs()[:1], sides)); n != 1 {
+		t.Fatalf("checked %d pairs, want 1", n)
 	}
 }
