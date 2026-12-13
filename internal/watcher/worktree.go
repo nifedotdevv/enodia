@@ -48,13 +48,47 @@ func DiscoverWorktrees(ctx context.Context, g *gitx.Git, dir string) ([]Worktree
 	return ParseWorktreeList(out)
 }
 
-// Agents returns the worktrees that can host an agent, in git's order.
-func Agents(wts []Worktree) []Worktree {
+// Config controls which worktrees count as agents and what their work is
+// compared against. The zero value uses DefaultBase and leaves the base
+// branch's worktree out.
+type Config struct {
+	// Base is the branch agents' work is compared against; DefaultBase if
+	// empty. A short name ("main") or a full ref ("refs/heads/main").
+	Base string
+	// IncludeBaseWorktree makes a worktree checked out on Base count as an
+	// agent. By default it is left out: it is usually the developer's own
+	// checkout, where finished work lands, not an agent.
+	IncludeBaseWorktree bool
+}
+
+// BaseBranch returns the configured base, or DefaultBase.
+func (c Config) BaseBranch() string {
+	if c.Base == "" {
+		return DefaultBase
+	}
+	return c.Base
+}
+
+// onBase reports whether w has the base branch checked out. A detached
+// HEAD never counts, even at the base branch's commit.
+func (c Config) onBase(w Worktree) bool {
+	ref := c.BaseBranch()
+	if !strings.HasPrefix(ref, "refs/") {
+		ref = "refs/heads/" + ref
+	}
+	return w.Branch == ref
+}
+
+// Agents returns the worktrees that host agents, in git's order: every
+// worktree that IsAgent, except one checked out on the base branch unless
+// cfg.IncludeBaseWorktree is set.
+func Agents(wts []Worktree, cfg Config) []Worktree {
 	var out []Worktree
 	for _, w := range wts {
-		if w.IsAgent() {
-			out = append(out, w)
+		if !w.IsAgent() || (cfg.onBase(w) && !cfg.IncludeBaseWorktree) {
+			continue
 		}
+		out = append(out, w)
 	}
 	return out
 }

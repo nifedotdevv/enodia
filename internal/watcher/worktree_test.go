@@ -130,6 +130,14 @@ func TestDiscoverWorktrees(t *testing.T) {
 	if wts[2].LockReason != "testing" {
 		t.Errorf("lock reason = %q, want %q", wts[2].LockReason, "testing")
 	}
+
+	var agents []string
+	for _, w := range Agents(wts, Config{}) {
+		agents = append(agents, w.AgentID())
+	}
+	if want := []string{"feat/payments", "feat/billing-ui", "scratch"}; !reflect.DeepEqual(agents, want) {
+		t.Errorf("Agents = %q, want %q (main worktree left out)", agents, want)
+	}
 }
 
 func TestDiscoverPrunable(t *testing.T) {
@@ -144,9 +152,42 @@ func TestDiscoverPrunable(t *testing.T) {
 	if len(wts) != 2 || !wts[1].Prunable {
 		t.Fatalf("want the deleted worktree marked prunable, got %+v", wts)
 	}
-	agents := Agents(wts)
+	agents := Agents(wts, Config{IncludeBaseWorktree: true})
 	if len(agents) != 1 || agents[0].AgentID() != "main" {
 		t.Fatalf("Agents = %+v, want only main", agents)
+	}
+}
+
+func TestAgentsBaseExclusion(t *testing.T) {
+	wts := []Worktree{
+		{Path: "/r", Branch: "refs/heads/main"},
+		{Path: "/wt/dev", Branch: "refs/heads/develop"},
+		{Path: "/wt/a", Branch: "refs/heads/feat/a"},
+		{Path: "/wt/main-copy", Detached: true}, // detached, even if at main's commit
+		{Path: "/wt/gone", Branch: "refs/heads/old", Prunable: true},
+		{Path: "/bare.git", Bare: true},
+	}
+	tests := []struct {
+		name string
+		cfg  Config
+		want []string
+	}{
+		{"default leaves main out", Config{}, []string{"develop", "feat/a", "main-copy"}},
+		{"base as full ref", Config{Base: "refs/heads/main"}, []string{"develop", "feat/a", "main-copy"}},
+		{"include base worktree", Config{IncludeBaseWorktree: true}, []string{"main", "develop", "feat/a", "main-copy"}},
+		{"other base", Config{Base: "develop"}, []string{"main", "feat/a", "main-copy"}},
+		{"remote base matches no worktree", Config{Base: "origin/main"}, []string{"main", "develop", "feat/a", "main-copy"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, w := range Agents(wts, tt.cfg) {
+				got = append(got, w.AgentID())
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Agents = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
