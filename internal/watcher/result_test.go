@@ -24,9 +24,9 @@ func TestResultString(t *testing.T) {
 				Kind: ResultUpdated, Time: at, Agent: Agent{Name: "feat/a"},
 				Changes:   []FileChange{{Kind: Modified, Path: "shared.go"}, {Kind: Renamed, OldPath: "a.go", Path: "b.go"}},
 				Overlaps:  []OverlapRef{{File: "shared.go", Agents: []merge.AgentRef{a, b}}},
-				Conflicts: []merge.Conflict{{A: a, B: b, Files: []string{"shared.go"}}},
+				Conflicts: []merge.Conflict{{A: a, B: b, Files: []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent}}}},
 			},
-			"15:04:05 updated feat/a: 2 changed (M shared.go, R a.go -> b.go) | overlaps: shared.go [feat/a, feat/b] | conflicts: feat/a x feat/b: shared.go",
+			"15:04:05 updated feat/a: 2 changed (M shared.go, R a.go -> b.go) | overlaps: shared.go [feat/a, feat/b] | conflicts: feat/a x feat/b: shared.go (content)",
 		},
 		{
 			"removed",

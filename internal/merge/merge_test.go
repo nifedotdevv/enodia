@@ -69,7 +69,7 @@ func state(t *testing.T, r *gittest.Repo) (*overlap.Index, map[string]merge.Side
 func names(cs []merge.Conflict) []string {
 	var out []string
 	for _, c := range cs {
-		out = append(out, c.A.Name+"|"+c.B.Name+"|"+strings.Join(c.Files, ","))
+		out = append(out, c.A.Name+"|"+c.B.Name+"|"+strings.Join(c.Paths(), ","))
 	}
 	return out
 }
@@ -390,7 +390,7 @@ func TestCheckPairsReportsEveryPair(t *testing.T) {
 			t.Fatalf("%s/%s: %v", res.A.Name, res.B.Name, res.Err)
 		}
 		_, conflicted := res.Conflict()
-		got = append(got, fmt.Sprintf("%s|%s|%s|%v", res.A.Name, res.B.Name, strings.Join(res.Files, ","), conflicted))
+		got = append(got, fmt.Sprintf("%s|%s|%s|%v", res.A.Name, res.B.Name, strings.Join(res.Paths(), ","), conflicted))
 	}
 	want := []string{
 		"feat/a|feat/b|shared.go|true",
@@ -404,5 +404,44 @@ func TestCheckPairsReportsEveryPair(t *testing.T) {
 	// Only the pairs passed in are checked.
 	if n := len(merge.CheckPairs(context.Background(), r.Git(), ix.Pairs()[:1], sides)); n != 1 {
 		t.Fatalf("checked %d pairs, want 1", n)
+	}
+}
+
+// TestConflictTypes: two agents conflict in several ways at once, without
+// committing, and each file reports its type.
+func TestConflictTypes(t *testing.T) {
+	r := gittest.NewRepo(t)
+	r.Write(r.Dir, "content.txt", lines(3, nil))
+	r.Write(r.Dir, "moddel.txt", "x\n")
+	r.Write(r.Dir, "rendel.txt", lines(4, nil))
+	r.Commit(r.Dir, "base")
+	a, b := r.AddWorktree("agent-a", "feat/a"), r.AddWorktree("agent-b", "feat/b")
+
+	r.Write(a, "content.txt", lines(3, map[int]string{2: "A"}))
+	r.Write(b, "content.txt", lines(3, map[int]string{2: "B"}))
+	r.Write(a, "moddel.txt", "x\nA\n")
+	r.Remove(b, "moddel.txt")
+	r.Run(a, "mv", "rendel.txt", "renamed.txt") // a staged rename, still uncommitted
+	r.Remove(b, "rendel.txt")
+	r.Write(a, "added.txt", "from A\n")
+	r.Write(b, "added.txt", "from B\n")
+
+	ix, sides := state(t, r)
+	results := merge.CheckPairs(context.Background(), r.Git(), ix.Pairs(), sides)
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("results = %+v, want one checked pair", results)
+	}
+	got := map[string]merge.ConflictType{}
+	for _, f := range results[0].Files {
+		got[f.Path] = f.Type
+	}
+	want := map[string]merge.ConflictType{
+		"content.txt": merge.ConflictContent,
+		"moddel.txt":  merge.ConflictModifyDelete,
+		"renamed.txt": merge.ConflictRenameDelete,
+		"added.txt":   merge.ConflictAddAdd,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("conflict types = %v, want %v", got, want)
 	}
 }

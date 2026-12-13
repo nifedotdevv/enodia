@@ -10,7 +10,7 @@ const maxListed = 5
 
 // String renders the result as one line, for `enodia watch`, e.g.
 //
-//	15:04:05 updated feat/a: 2 changed (M shared.go, A new.go) | overlaps: shared.go [feat/a, feat/b] | conflicts: feat/a x feat/b: shared.go
+//	15:04:05 updated feat/a: 2 changed (M shared.go, A new.go) | overlaps: shared.go [feat/a, feat/b] | conflicts: feat/a x feat/b: shared.go (content)
 func (r Result) String() string {
 	var b strings.Builder
 	b.WriteString(r.Time.Format("15:04:05") + " " + string(r.Kind))
@@ -41,7 +41,7 @@ func (r Result) String() string {
 	for i, c := range r.Conflicts {
 		files := make([]string, len(c.Files))
 		for j, f := range c.Files {
-			files[j] = oneLine(f)
+			files[j] = oneLine(f.Path) + " (" + string(f.Type) + ")"
 		}
 		conflicts[i] = oneLine(c.A.Name) + " x " + oneLine(c.B.Name) + ": " + strings.Join(files, ", ")
 	}

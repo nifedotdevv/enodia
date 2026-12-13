@@ -407,8 +407,8 @@ func TestEngineReportsConflicts(t *testing.T) {
 		return len(res.Conflicts) == 1
 	})
 	c := res.Conflicts[0]
-	if c.A.Name != "feat/a" || c.B.Name != "feat/b" || strings.Join(c.Files, ",") != "shared.go" {
-		t.Fatalf("conflict = %+v, want feat/a × feat/b on shared.go", c)
+	if c.A.Name != "feat/a" || c.B.Name != "feat/b" || fmt.Sprint(c.Files) != "[{shared.go content}]" {
+		t.Fatalf("conflict = %+v, want feat/a × feat/b on shared.go (content)", c)
 	}
 	if len(res.Overlaps) != 1 || res.Overlaps[0].File != "shared.go" {
 		t.Errorf("overlaps = %+v, want shared.go", res.Overlaps)
