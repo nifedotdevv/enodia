@@ -36,10 +36,15 @@ type Env struct {
 	root string   // temp folder holding the isolated home
 }
 
-// NewEnv returns an isolated git environment rooted in t.TempDir().
+// NewEnv returns an isolated git environment rooted in t.TempDir(), with
+// symlinks resolved: git reports real paths (on macOS the temp folder is
+// under /var, a link to /private/var), so tests must use them too.
 func NewEnv(t testing.TB) *Env {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o700); err != nil {
 		t.Fatal(err)
@@ -161,8 +166,9 @@ func (r *Repo) Commit(dir, msg string) {
 	r.Run(dir, "commit", "-q", "--no-verify", "-m", msg)
 }
 
-// mustBeTemp fails the test if dir is not inside the system temp folder,
-// so a test can never run git against a real repository.
+// mustBeTemp fails the test if dir is not inside the system temp folder
+// (as named, or with symlinks resolved), so a test can never run git
+// against a real repository.
 func mustBeTemp(t testing.TB, dir string) {
 	t.Helper()
 	tmp, err := filepath.Abs(os.TempDir())
@@ -173,10 +179,16 @@ func mustBeTemp(t testing.TB, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel, err := filepath.Rel(tmp, abs)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		t.Fatalf("gittest: refusing to run git outside %s: %s", tmp, dir)
+	roots := []string{tmp}
+	if real, err := filepath.EvalSymlinks(tmp); err == nil && real != tmp {
+		roots = append(roots, real)
 	}
+	for _, root := range roots {
+		if rel, err := filepath.Rel(root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return
+		}
+	}
+	t.Fatalf("gittest: refusing to run git outside %s: %s", tmp, dir)
 }
 
 // RemoveAll deletes a folder and everything in it, e.g. a worktree folder.

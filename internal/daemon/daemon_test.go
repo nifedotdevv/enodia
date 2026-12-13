@@ -65,7 +65,11 @@ func (s *syncBuffer) String() string {
 
 // testPaths keeps a test's daemon files in its own temp folder.
 func testPaths(t *testing.T) Paths {
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "ed-") // short: socket paths have a length limit, and test names are long
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	run := filepath.Join(dir, "run")
 	return Paths{
 		RuntimeDir: run,
