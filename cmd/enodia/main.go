@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
+	"github.com/nifedotdevv/enodia/internal/watcher"
 )
 
 const version = "0.0.1-dev"
@@ -26,6 +29,8 @@ Commands:
   claim <path>       claim a file for the current agent
   install <harness>  install hooks and MCP config for a harness
   doctor             check that this machine and repository are ready
+  watch              (temporary, for testing) watch agents in the foreground
+                     and print each result as one line; Ctrl-C stops it
   version            print the version
   help               show this help
 `
@@ -48,6 +53,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "doctor":
 		return doctor(stdout)
+	case "watch":
+		if len(args) > 1 {
+			fmt.Fprintf(stderr, "enodia watch: takes no arguments\n\n%s", usage)
+			return 2
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return watch(ctx, gitx.New(), ".", stdout, stderr)
 	case "claim", "install":
 		if len(args) < 2 {
 			fmt.Fprintf(stderr, "enodia %s: missing argument\n\n%s", cmd, usage)
@@ -94,6 +107,32 @@ func doctor(stdout io.Writer) int {
 	}
 
 	if !ok {
+		return 1
+	}
+	return 0
+}
+
+// watch runs the watcher engine on the repository containing dir until ctx
+// is cancelled, printing each result as one line. It is a temporary debug
+// command; the daemon replaces it.
+func watch(ctx context.Context, g *gitx.Git, dir string, stdout, stderr io.Writer) int {
+	top, err := g.Run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		fmt.Fprintln(stderr, "enodia watch: not inside a git repository")
+		return 1
+	}
+	cfg := watcher.Config{}
+	fmt.Fprintf(stderr, "enodia watch: watching %s (base %s); press Ctrl-C to stop\n",
+		strings.TrimSpace(string(top)), cfg.BaseBranch())
+
+	e := watcher.NewEngine(g, dir, cfg)
+	errc := make(chan error, 1)
+	go func() { errc <- e.Run(ctx) }()
+	for r := range e.Results() {
+		fmt.Fprintln(stdout, r.String())
+	}
+	if err := <-errc; err != nil {
+		fmt.Fprintf(stderr, "enodia watch: %v\n", err)
 		return 1
 	}
 	return 0
