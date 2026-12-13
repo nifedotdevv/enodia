@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,9 @@ func TestUpStatusDown(t *testing.T) {
 	pid = p.PID
 	if pid == os.Getpid() {
 		t.Fatal("the daemon runs in the test process, not in the background")
+	}
+	if !strings.Contains(out.String(), fmt.Sprintf("(pid %d)", pid)) {
+		t.Errorf("up should report the daemon's pid %d: %q", pid, out)
 	}
 	if pgid, _ := syscall.Getpgid(pid); pgid != pid { // setsid makes it a session and group leader
 		t.Errorf("daemon process group %d, want its own (%d): not detached", pgid, pid)

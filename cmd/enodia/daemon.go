@@ -158,16 +158,17 @@ func (c *cli) upBackground() int {
 		return 1
 	}
 
+	pid := cmd.Process.Pid // Release clears it
 	line, timedOut := readLine(pr, startTimeout)
 	pr.Close()
 	switch {
 	case strings.HasPrefix(line, "ready "):
 		cmd.Process.Release()
-		fmt.Fprintf(c.stdout, "enodia: running for %s (pid %d)\n  socket %s\n  log    %s\n", repo.Root, cmd.Process.Pid, paths.Socket, paths.Log)
+		fmt.Fprintf(c.stdout, "enodia: running for %s (pid %d)\n  socket %s\n  log    %s\n", repo.Root, pid, paths.Socket, paths.Log)
 		return 0
 	case timedOut:
 		cmd.Process.Release()
-		fmt.Fprintf(c.stdout, "enodia: started for %s (pid %d); still taking first snapshots\n  log %s\n", repo.Root, cmd.Process.Pid, paths.Log)
+		fmt.Fprintf(c.stdout, "enodia: started for %s (pid %d); still taking first snapshots\n  log %s\n", repo.Root, pid, paths.Log)
 		return 0
 	}
 	cmd.Wait() // it exited before it was ready
