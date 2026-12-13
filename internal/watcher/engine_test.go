@@ -44,8 +44,11 @@ type harness struct {
 	maxChecks     atomic.Int64
 }
 
+// newHarness skips the test under -short: every harness test waits for
+// real file events and debounce windows.
 func newHarness(t *testing.T, r *gittest.Repo, setup func(e *Engine)) *harness {
 	t.Helper()
+	gittest.Slow(t)
 	h := &harness{t: t, r: r, done: make(chan error, 1), drained: make(chan struct{}), newResult: make(chan struct{}, 1)}
 	h.e = NewEngine(r.Git(), r.Dir, Config{})
 	snapshot, check := h.e.snapshot, h.e.checkPairs

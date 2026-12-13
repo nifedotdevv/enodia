@@ -37,12 +37,14 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.
 - Every git call in tests uses isolated config (`internal/gittest`: empty `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, temp `HOME` and `XDG_CONFIG_HOME`, local user and `commit.gpgsign=false`). No test may ever prompt.
 - Unit tests for pure logic, integration tests against temp repos, end-to-end tests with scripted agents.
+- Tests that wait in real time (debounce windows, file events, timeouts) call `gittest.Slow(t)` so `go test -short` skips them.
 
 ## Commands
 
 ```sh
 make build            # bin/enodia
-make test             # go test ./...
+make test             # go test ./... (everything)
+make test-fast        # go test -short ./... (skips tests that wait in real time)
 make lint             # go vet ./...
 go test -race ./...   # must pass before every commit
 ```

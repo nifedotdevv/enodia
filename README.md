@@ -10,7 +10,8 @@ Requires Go 1.24+ and git 2.38+.
 
 ```sh
 make build            # builds bin/enodia
-make test             # go test ./...
+make test             # go test ./... (everything)
+make test-fast        # go test -short ./... (skips tests that wait in real time)
 make lint             # go vet ./...
 ./bin/enodia doctor   # checks git version and that you're in a git repo
 ./bin/enodia version

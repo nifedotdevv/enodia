@@ -11,6 +11,7 @@ import (
 )
 
 func TestDebouncerQuiet(t *testing.T) {
+	gittest.Slow(t)
 	d := newDebouncer(50*time.Millisecond, 400*time.Millisecond)
 	defer d.Stop()
 	start := time.Now()
@@ -32,6 +33,7 @@ func TestDebouncerQuiet(t *testing.T) {
 }
 
 func TestDebouncerQuietResets(t *testing.T) {
+	gittest.Slow(t)
 	d := newDebouncer(80*time.Millisecond, 2*time.Second)
 	defer d.Stop()
 	start := time.Now()
@@ -47,6 +49,7 @@ func TestDebouncerQuietResets(t *testing.T) {
 
 // TestDebouncerMaxWait: constant events still fire by max after the first.
 func TestDebouncerMaxWait(t *testing.T) {
+	gittest.Slow(t)
 	d := newDebouncer(100*time.Millisecond, 300*time.Millisecond)
 	defer d.Stop()
 	stop := make(chan struct{})

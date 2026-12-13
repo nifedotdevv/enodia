@@ -67,6 +67,7 @@ func (s *syncBuffer) String() string {
 // TestWatch runs the watch command against a throwaway repository: it
 // prints a line per result and exits 0 when cancelled.
 func TestWatch(t *testing.T) {
+	gittest.Slow(t)
 	r := gittest.NewRepo(t)
 	a := r.AddWorktree("agent-a", "feat/a")
 	ctx, cancel := context.WithCancel(context.Background())

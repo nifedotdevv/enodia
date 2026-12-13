@@ -118,6 +118,9 @@ func TestBuildEnv(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits in real time; skipped with -short")
+	}
 	// A fake git that sleeps proves which timeout applies.
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "git")

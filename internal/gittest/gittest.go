@@ -20,6 +20,15 @@ import (
 	"github.com/nifedotdevv/enodia/internal/gitx"
 )
 
+// Slow skips t under `go test -short`: for tests that wait in real time,
+// such as debounce windows and file-event latency.
+func Slow(t testing.TB) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("waits in real time; skipped with -short")
+	}
+}
+
 // Env holds an isolated git environment for one test.
 type Env struct {
 	t    testing.TB
