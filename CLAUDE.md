@@ -18,7 +18,8 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 
 - **Allowlist.** Only these subcommands run: `worktree list`, `rev-parse`, `merge-base`, `diff`, `ls-files`, `status`, `read-tree`, `add`, `write-tree`, `merge-tree`, `cat-file`. Anything else, including global options before the subcommand (such as `-c`) and `diff --output`, is refused.
 - **Temp index only.** `add` and `read-tree` run only when `GIT_INDEX_FILE` names an absolute path inside the system temp folder, so the real index is never written.
-- **Clean environment.** Inherited variables that redirect git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` and similar) are stripped. Every call sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, never reads stdin and has a timeout (5 s by default).
+- **Clean environment.** Inherited variables that redirect git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` and similar) are stripped. Every call sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, never reads stdin and has a timeout (5 s by default, configurable per call with `gitx.Opts`; snapshots use 30 s).
+- **Snapshots copy the index, never write it.** The temp index starts as a byte copy of the real index (opened read-only), and `core.splitIndex` is forced off for snapshot calls, because otherwise git writes new `sharedindex.*` files into the repository.
 - **Never `git diff HEAD` against a worktree.** It rewrites the real index to refresh timestamps and takes `index.lock`, even with `GIT_OPTIONAL_LOCKS=0`. List changes by diffing trees instead (see `internal/watcher/snapshot.go`).
 
 ## Tests

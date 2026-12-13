@@ -111,21 +111,38 @@ func TestBuildEnv(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
-	// A fake git that sleeps proves the timeout kills the call.
+	// A fake git that sleeps proves which timeout applies.
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "git")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nsleep 5\n"), 0o755); err != nil {
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nsleep \"$SLEEP\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g := &Git{Bin: fake, Timeout: 100 * time.Millisecond}
-	start := time.Now()
-	_, err := g.Run(context.Background(), dir, "status")
-	if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") {
-		t.Fatalf("err = %v, want timeout", err)
-	}
-	if d := time.Since(start); d > 3*time.Second {
-		t.Fatalf("call took %s, want it killed near 100ms", d)
-	}
+	ctx := context.Background()
+
+	t.Run("Git.Timeout kills a slow call", func(t *testing.T) {
+		g := &Git{Bin: fake, Timeout: 100 * time.Millisecond, Env: []string{"SLEEP=5"}}
+		start := time.Now()
+		_, err := g.Run(ctx, dir, "status")
+		if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") {
+			t.Fatalf("err = %v, want timeout", err)
+		}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Fatalf("call took %s, want it killed near 100ms", d)
+		}
+	})
+	t.Run("per-call timeout shorter than Git.Timeout", func(t *testing.T) {
+		g := &Git{Bin: fake, Timeout: time.Minute, Env: []string{"SLEEP=5"}}
+		_, err := g.RunWith(ctx, dir, Opts{Timeout: 100 * time.Millisecond}, "status")
+		if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") {
+			t.Fatalf("err = %v, want timeout", err)
+		}
+	})
+	t.Run("per-call timeout longer than Git.Timeout", func(t *testing.T) {
+		g := &Git{Bin: fake, Timeout: 50 * time.Millisecond, Env: []string{"SLEEP=0.3"}}
+		if _, err := g.RunWith(ctx, dir, Opts{Timeout: 5 * time.Second}, "status"); err != nil {
+			t.Fatalf("err = %v, want the longer per-call timeout to apply", err)
+		}
+	})
 }
 
 func TestParseVersion(t *testing.T) {

@@ -251,6 +251,10 @@ func TestSnapshotLeavesRepoUntouched(t *testing.T) {
 	}
 	indexPath := r.Run(a, "rev-parse", "--path-format=absolute", "--git-path", "index")
 	indexBefore := readFile(t, indexPath)
+	indexInfo, err := os.Stat(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	filesBefore := hashTree(t, a)
 	refsBefore := r.Run(r.Dir, "for-each-ref", "--format=%(refname) %(objectname)")
 	tempsBefore := snapTemps(t)
@@ -263,6 +267,9 @@ func TestSnapshotLeavesRepoUntouched(t *testing.T) {
 
 	if !bytes.Equal(readFile(t, indexPath), indexBefore) {
 		t.Error("the real index changed")
+	}
+	if info, err := os.Stat(indexPath); err != nil || !info.ModTime().Equal(indexInfo.ModTime()) || info.Mode() != indexInfo.Mode() {
+		t.Errorf("the real index's metadata changed: %v", err)
 	}
 	if _, err := os.Stat(indexPath + ".lock"); !os.IsNotExist(err) {
 		t.Errorf("index.lock exists after snapshot: %v", err)
@@ -279,6 +286,94 @@ func TestSnapshotLeavesRepoUntouched(t *testing.T) {
 	// Checked last: status itself may refresh the index.
 	if got := r.Run(a, "status", "--porcelain=v1", "-z", "--untracked-files=all"); got != statusBefore {
 		t.Errorf("git status changed:\nbefore %q\nafter  %q", statusBefore, got)
+	}
+}
+
+// TestSnapshotTreeFollowsWorkingFiles checks that starting from a copy of
+// the real index still captures the working files, not the index, when the
+// two differ.
+func TestSnapshotTreeFollowsWorkingFiles(t *testing.T) {
+	r := gittest.NewRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	r.Write(a, "keep.txt", "keep\n")
+	r.Write(a, "staged.txt", "v1\n")
+	r.Commit(a, "files")
+
+	r.Write(a, "staged.txt", "v2\n")
+	r.Run(a, "add", "staged.txt")
+	r.Write(a, "staged.txt", "v3\n")             // working file differs from the staged v2
+	r.Run(a, "rm", "-q", "--cached", "keep.txt") // unstaged from the index, still on disk
+	r.Write(a, "ghost.txt", "staged then deleted\n")
+	r.Run(a, "add", "ghost.txt")
+	r.Remove(a, "ghost.txt") // in the index, gone from disk
+
+	tree, err := SnapshotTree(context.Background(), r.Git(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Run(a, "cat-file", "-p", tree+":staged.txt"); got != "v3" {
+		t.Errorf("staged.txt = %q, want the working v3", got)
+	}
+	files := r.Run(a, "ls-tree", "-r", "--name-only", tree)
+	if !containsLine(files, "keep.txt") {
+		t.Error("keep.txt is on disk but missing from the tree")
+	}
+	if containsLine(files, "ghost.txt") {
+		t.Error("ghost.txt is gone from disk but still in the tree")
+	}
+}
+
+func TestSnapshotTreeWithoutIndex(t *testing.T) {
+	r := gittest.NewRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	r.Write(a, "new.txt", "new\n")
+	indexPath := r.Run(a, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err := os.Remove(indexPath); err != nil {
+		t.Fatal(err)
+	}
+
+	tree, err := SnapshotTree(context.Background(), r.Git(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := r.Run(a, "ls-tree", "-r", "--name-only", tree)
+	if !containsLine(files, "README.md") || !containsLine(files, "new.txt") {
+		t.Errorf("tree = %q, want README.md and new.txt", files)
+	}
+	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+		t.Errorf("snapshot created a real index: %v", err)
+	}
+}
+
+// TestSnapshotTreeSplitIndex checks that a repository using split index
+// gets no new shared index files from a snapshot.
+func TestSnapshotTreeSplitIndex(t *testing.T) {
+	r := gittest.NewRepo(t)
+	r.Run(r.Dir, "config", "core.splitIndex", "true")
+	r.Run(r.Dir, "update-index", "--split-index")
+	r.Write(r.Dir, "new.txt", "new\n")
+	gitDir := r.Run(r.Dir, "rev-parse", "--path-format=absolute", "--git-dir")
+	shared := func() []string {
+		m, err := filepath.Glob(filepath.Join(gitDir, "sharedindex.*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	before := shared()
+	if len(before) == 0 {
+		t.Fatal("test setup: expected a shared index file")
+	}
+
+	tree, err := SnapshotTree(context.Background(), r.Git(), r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsLine(r.Run(r.Dir, "ls-tree", "-r", "--name-only", tree), "new.txt") {
+		t.Error("tree is missing new.txt")
+	}
+	if after := shared(); !reflect.DeepEqual(after, before) {
+		t.Errorf("shared index files changed: before %v, after %v", before, after)
 	}
 }
 

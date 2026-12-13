@@ -3,11 +3,15 @@ package watcher
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
 )
@@ -77,8 +81,8 @@ func (s Snapshot) Paths() []string {
 	return out
 }
 
-// TakeSnapshot captures an agent's worktree's current state and its changes since it
-// branched from base (DefaultBase if empty).
+// TakeSnapshot captures an agent's worktree's current state and its changes
+// since it branched from base (DefaultBase if empty).
 //
 // It first writes the full working state (committed, staged, unstaged and
 // untracked files, minus ignored ones) to a tree using a temporary index,
@@ -93,7 +97,7 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 	s := Snapshot{Agent: a, Base: base}
 	dir := a.Worktree.Path
 
-	head, err := revParse(ctx, g, dir, "HEAD^{commit}")
+	head, err := revParse(ctx, g, dir, "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -109,7 +113,7 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 		return Snapshot{}, err
 	}
 
-	out, err = g.Run(ctx, dir, "diff", "--name-status", "-z", "-M",
+	out, err = g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout}, "diff", "--name-status", "-z", "-M",
 		"--no-ext-diff", "--no-relative", s.MergeBase, s.Tree)
 	if err != nil {
 		return Snapshot{}, err
@@ -120,34 +124,84 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 	return s, nil
 }
 
+// SnapshotTimeout bounds each git call while snapshotting: `add -A` reads
+// every changed file, which can take a while in a large worktree.
+const SnapshotTimeout = 30 * time.Second
+
 // SnapshotTree writes the full working state of the worktree at dir to a
-// git tree and returns its ID, without touching the real index or any file:
-// GIT_INDEX_FILE=<temp> read-tree HEAD → add -A → write-tree. The only
-// lasting effect is new blob and tree objects, which git gc clears if
-// nothing refers to them. The temp index is always deleted.
+// git tree and returns its ID, without touching the real index or any file.
+//
+// The temp index starts as a byte copy of the worktree's real index, read
+// but never modified, so `add -A` reuses its cached file timestamps and
+// hashes only files that changed. If the worktree has no index yet, it
+// starts from `read-tree HEAD` instead. Then `add -A` brings it to the
+// working state and `write-tree` saves it. Split index is turned off for
+// these calls so git never writes shared index files into the repository.
+// The only lasting effect is new blob and tree objects, which git gc clears
+// if nothing refers to them. The temp index is always deleted.
 func SnapshotTree(ctx context.Context, g *gitx.Git, dir string) (string, error) {
+	realIndex, err := revParse(ctx, g, dir, "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
 	tmp, err := os.MkdirTemp("", "enodia-snap-")
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp) // index and any index.lock git left beside it
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
+	defer os.RemoveAll(tmp) // the temp index and any index.lock beside it
+	tempIndex := filepath.Join(tmp, "index")
+	opts := gitx.Opts{Timeout: SnapshotTimeout, Env: []string{
+		"GIT_INDEX_FILE=" + tempIndex,
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=core.splitIndex",
+		"GIT_CONFIG_VALUE_0=false",
+	}}
 
-	if _, err := g.RunEnv(ctx, dir, env, "read-tree", "HEAD"); err != nil {
+	copied, err := copyFile(realIndex, tempIndex)
+	if err != nil {
+		return "", fmt.Errorf("copying the index of %s: %w", dir, err)
+	}
+	if !copied {
+		if _, err := g.RunWith(ctx, dir, opts, "read-tree", "HEAD"); err != nil {
+			return "", err
+		}
+	}
+	if _, err := g.RunWith(ctx, dir, opts, "add", "-A"); err != nil {
 		return "", err
 	}
-	if _, err := g.RunEnv(ctx, dir, env, "add", "-A"); err != nil {
-		return "", err
-	}
-	out, err := g.RunEnv(ctx, dir, env, "write-tree")
+	out, err := g.RunWith(ctx, dir, opts, "write-tree")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-func revParse(ctx context.Context, g *gitx.Git, dir, rev string) (string, error) {
-	out, err := g.Run(ctx, dir, "rev-parse", "--verify", "--quiet", rev)
+// copyFile copies src to a new file dst, opening src read-only. It reports
+// false, with no error, if src does not exist. Git replaces the index by
+// renaming a finished file over it, so a read sees either the old or the
+// new index, never a half-written one.
+func copyFile(src, dst string) (bool, error) {
+	in, err := os.Open(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return false, err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return false, err
+	}
+	return true, out.Close()
+}
+
+func revParse(ctx context.Context, g *gitx.Git, dir string, args ...string) (string, error) {
+	out, err := g.Run(ctx, dir, append([]string{"rev-parse"}, args...)...)
 	if err != nil {
 		return "", err
 	}

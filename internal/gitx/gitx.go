@@ -98,32 +98,43 @@ func (e *Error) Unwrap() error { return e.Err }
 // ErrNotAllowed is wrapped by errors for commands outside the allowlist.
 var ErrNotAllowed = errors.New("command not allowed")
 
-// Run runs `git -C dir args...` and returns its stdout.
-func (g *Git) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return g.RunEnv(ctx, dir, nil, args...)
+// Opts adjusts a single call.
+type Opts struct {
+	// Env holds extra KEY=VALUE entries for this call, after Git.Env.
+	// add and read-tree require it (or Git.Env) to name a temporary
+	// GIT_INDEX_FILE.
+	Env []string
+	// Timeout bounds this call; Git.Timeout (or DefaultTimeout) if zero.
+	Timeout time.Duration
 }
 
-// RunEnv is Run with extra KEY=VALUE environment entries for this call only.
-// add and read-tree require env to name a temporary GIT_INDEX_FILE.
-func (g *Git) RunEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
-	callEnv := append(append([]string{}, g.Env...), env...)
+// Run runs `git -C dir args...` and returns its stdout.
+func (g *Git) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return g.RunWith(ctx, dir, Opts{}, args...)
+}
+
+// RunWith is Run with per-call options.
+func (g *Git) RunWith(ctx context.Context, dir string, opts Opts, args ...string) ([]byte, error) {
+	callEnv := append(append([]string{}, g.Env...), opts.Env...)
 	if err := checkAllowed(args, callEnv); err != nil {
 		return nil, &Error{Dir: dir, Args: args, Err: err}
 	}
-	return g.exec(ctx, dir, callEnv, append([]string{"-C", dir}, args...))
+	return g.exec(ctx, dir, callEnv, opts.Timeout, append([]string{"-C", dir}, args...))
 }
 
 // Version runs `git --version` and parses the result.
 func (g *Git) Version(ctx context.Context) (Version, error) {
-	out, err := g.exec(ctx, "", g.Env, []string{"--version"})
+	out, err := g.exec(ctx, "", g.Env, 0, []string{"--version"})
 	if err != nil {
 		return Version{}, err
 	}
 	return ParseVersion(string(out))
 }
 
-func (g *Git) exec(ctx context.Context, dir string, env, argv []string) ([]byte, error) {
-	timeout := g.Timeout
+func (g *Git) exec(ctx context.Context, dir string, env []string, timeout time.Duration, argv []string) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = g.Timeout
+	}
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
