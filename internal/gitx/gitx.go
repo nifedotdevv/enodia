@@ -55,6 +55,7 @@ var allowed = map[string]bool{
 	"cat-file":     false,
 	"check-ignore": false,
 	"commit-tree":  false, // only with --no-gpg-sign; checked below
+	"config":       false, // only "config --get <key>"; checked below
 }
 
 // strippedEnv lists inherited variables that would point git at a different
@@ -241,6 +242,11 @@ func checkAllowed(args, env []string) error {
 	if sub == "worktree" && (len(args) < 2 || args[1] != "list") {
 		return fmt.Errorf("%w: only \"worktree list\" is allowed", ErrNotAllowed)
 	}
+	if sub == "config" {
+		if err := checkConfig(args[1:]); err != nil {
+			return err
+		}
+	}
 	noSign := false
 	for _, a := range args[1:] {
 		if a == "--output" || strings.HasPrefix(a, "--output=") {
@@ -262,6 +268,29 @@ func checkAllowed(args, env []string) error {
 		if err := checkTempIndex(env); err != nil {
 			return fmt.Errorf("%w: %s needs a temporary index: %v", ErrNotAllowed, sub, err)
 		}
+	}
+	return nil
+}
+
+// checkConfig allows config only to read one key:
+// `config [--type=bool|--type=int] [-z] --get <key>`. Every other form,
+// including any that writes or names another config file, is refused.
+func checkConfig(args []string) error {
+	get := false
+	var keys []string
+	for _, a := range args {
+		switch {
+		case a == "--get":
+			get = true
+		case a == "--type=bool", a == "--type=int", a == "-z", a == "--null":
+		case strings.HasPrefix(a, "-"):
+			return fmt.Errorf("%w: config option %q", ErrNotAllowed, a)
+		default:
+			keys = append(keys, a)
+		}
+	}
+	if !get || len(keys) != 1 {
+		return fmt.Errorf("%w: only \"config --get <key>\" is allowed", ErrNotAllowed)
 	}
 	return nil
 }
