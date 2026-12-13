@@ -323,8 +323,10 @@ func TestEngineIgnoresGitFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.Run(a, "add", "shared.go")
+	r.Run(a, "add", "shared.go") // writes .git/worktrees/agent-a/index, next to the watched HEAD
 	r.Run(r.Dir, "update-ref", "refs/enodia/test", "HEAD")
+	r.Run(r.Dir, "update-ref", "refs/heads/scratch", "HEAD") // next to the watched base ref
+	r.Run(r.Dir, "pack-refs", "--all")                       // rewrites packed-refs; the base did not move
 	gitDir := r.Run(r.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err := os.WriteFile(filepath.Join(gitDir, "enodia-test"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -717,6 +719,80 @@ func TestEngineStalledConsumer(t *testing.T) {
 	if len(last.Overlaps) == 0 || len(last.Conflicts) != 3 {
 		t.Errorf("last result should show the shared file and 3 conflicting pairs: %s", last)
 	}
+}
+
+// TestEngineBaseMoveRechecks: when the base branch moves, every agent is
+// re-snapshotted against the new base and every overlapping pair is
+// checked again. Merging A's work into main removes A's committed changes
+// from its list, so the overlap and conflict go away.
+func TestEngineBaseMoveRechecks(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	b := r.AddWorktree("agent-b", "feat/b")
+	h := newHarness(t, r, nil)
+	h.settle("feat/a", "feat/b")
+
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
+	r.Commit(a, "A's change")
+	r.Write(b, "shared.go", lines12(map[int]string{4: "B"}))
+	h.waitFor(0, 4*time.Second, "with the conflict", func(res Result) bool { return len(res.Conflicts) == 1 })
+	time.Sleep(500 * time.Millisecond)
+
+	// main moves forward with an unrelated commit: both agents are
+	// re-snapshotted and the pair is checked again, once.
+	checks, snapsA, snapsB := h.checks.Load(), h.snapshotCount("feat/a"), h.snapshotCount("feat/b")
+	from := h.mark()
+	r.Write(r.Dir, "unrelated.txt", "x\n")
+	r.Commit(r.Dir, "unrelated")
+	h.waitFor(from, 3*time.Second, "for the re-check after main moved", func(res Result) bool { return res.Kind == ResultChecked })
+	time.Sleep(500 * time.Millisecond)
+	if got := h.checks.Load() - checks; got != 1 {
+		t.Errorf("%d merge checks after main moved, want 1", got)
+	}
+	if h.snapshotCount("feat/a") == snapsA || h.snapshotCount("feat/b") == snapsB {
+		t.Errorf("agents were not re-snapshotted after main moved:\n%s", h.dump())
+	}
+
+	// main takes A's work: A has nothing left to merge.
+	from = h.mark()
+	r.Run(r.Dir, "merge", "--no-edit", "feat/a")
+	h.waitFor(from, 3*time.Second, "for A's merged work to drop out", func(res Result) bool {
+		return res.Kind == ResultUpdated && res.Agent.Name == "feat/a" && !hasChange(res, "shared.go") &&
+			len(res.Overlaps) == 0 && len(res.Conflicts) == 0
+	})
+}
+
+// TestEngineBranchSwitch: switching branch changes HEAD but no working
+// file; the worktree is re-snapshotted and reported under its new name.
+func TestEngineBranchSwitch(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	h := newHarness(t, r, nil)
+	h.settle("feat/a")
+	before := h.totalSnapshots()
+
+	from := h.mark()
+	r.Run(a, "switch", "-q", "-c", "feat/renamed")
+	res := h.waitFor(from, 3*time.Second, "under the new branch name", func(res Result) bool {
+		return res.Kind == ResultUpdated && res.Agent.Name == "feat/renamed"
+	})
+	if res.Agent.ID != a || res.Agent.Worktree.Branch != "refs/heads/feat/renamed" {
+		t.Errorf("agent = %+v, want %s on feat/renamed", res.Agent, a)
+	}
+	time.Sleep(time.Second)
+	if got := h.totalSnapshots() - before; got != 1 {
+		t.Errorf("branch switch caused %d snapshots, want 1", got)
+	}
+
+	// A detached HEAD that moves is seen too.
+	r.Write(r.Dir, "later.txt", "x\n")
+	r.Commit(r.Dir, "later")
+	main := r.Run(r.Dir, "rev-parse", "HEAD")
+	from = h.mark()
+	r.Run(a, "switch", "-q", "--detach", main)
+	h.waitFor(from, 3*time.Second, "for the detached HEAD", func(res Result) bool {
+		return res.Kind == ResultUpdated && res.Agent.ID == a && res.Agent.Worktree.Detached
+	})
 }
 
 // TestEngineReady: ResultReady comes once, after every agent's first

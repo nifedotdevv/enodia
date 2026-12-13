@@ -21,15 +21,16 @@ import (
 	"github.com/nifedotdevv/enodia/internal/overlap"
 )
 
-// rediscoverDelay debounces worktree list changes: `git worktree add`
-// writes several files before the new worktree is usable.
+// rediscoverDelay debounces worktree list and base branch changes: `git
+// worktree add` writes several files before the new worktree is usable.
 const rediscoverDelay = 300 * time.Millisecond
 
 // ResultKind says what a Result reports.
 type ResultKind string
 
 const (
-	// ResultUpdated: an agent's work was seen for the first time or changed.
+	// ResultUpdated: an agent's work was seen for the first time or
+	// changed, or its branch (and so its name) changed.
 	ResultUpdated ResultKind = "updated"
 	// ResultRemoved: an agent's worktree went away.
 	ResultRemoved ResultKind = "removed"
@@ -77,9 +78,11 @@ type CheckFunc func(ctx context.Context, pairs []overlap.Pair, sides map[string]
 // merge check for the pairs whose overlap changed → Result.
 //
 // It is event-driven: with no file events it runs no git command and does
-// no work. It never reacts to anything under .git (snapshots write objects
-// there, so reacting would loop forever), except that it watches the
-// repository's worktrees folder to notice `git worktree add` and `remove`.
+// no work. Under .git it reacts only to a few files git writes: each
+// worktree's HEAD (a branch switch), the base branch's ref and packed-refs
+// (the base moved), and the worktrees folder (`git worktree add` and
+// `remove`). Everything else there, including the objects Enodia writes
+// itself, is ignored, so there is no feedback loop.
 //
 // Merge checks run one at a time on their own goroutine, so file events,
 // worktree changes and results never wait for a check. Results never wait
@@ -102,9 +105,11 @@ type Engine struct {
 	fsw       *fsnotify.Watcher
 	commonDir string // the repository's shared .git folder
 	wtDir     string // commonDir/worktrees
+	baseFile  string // the file holding the base branch's ref; "" if the base is not a ref
 
 	mu    sync.Mutex
 	roots map[string]*agentLoop // worktree folder → its loop
+	heads map[string]*agentLoop // worktree HEAD file → its loop
 
 	fatalOnce sync.Once
 	fatalErr  error
@@ -123,6 +128,7 @@ func NewEngine(g *gitx.Git, dir string, cfg Config) *Engine {
 		maxWait:    DefaultMaxWait,
 		rediscover: rediscoverDelay,
 		roots:      map[string]*agentLoop{},
+		heads:      map[string]*agentLoop{},
 		addWatch:   func(w *fsnotify.Watcher, path string) error { return w.Add(path) },
 	}
 	e.snapshot = func(ctx context.Context, a Agent) (Snapshot, error) {
@@ -163,6 +169,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	e.commonDir = filepath.Clean(common)
 	e.wtDir = filepath.Join(e.commonDir, "worktrees")
+	e.baseFile = e.baseRefFile(ctx)
 
 	fsw, err := fsnotify.NewBufferedWatcher(1024)
 	if err != nil {
@@ -172,9 +179,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		return err
 	}
 	e.fsw = fsw
-	// The shared .git folder is watched only to see the worktrees folder
-	// appear or vanish; every other event in it is dropped.
-	for _, dir := range []string{e.commonDir, e.wtDir} {
+	// Folders under .git are watched only for the few files listed in the
+	// Engine comment; every other event in them is dropped.
+	for _, dir := range e.gitDirs() {
 		if err := e.watch(dir); err != nil {
 			fsw.Close()
 			return err
@@ -189,9 +196,11 @@ func (e *Engine) Run(ctx context.Context) error {
 		conflicts:  map[[2]string]merge.Conflict{},
 		checked:    map[[2]string]bool{},
 		dirty:      map[[2]string]bool{},
+		baseCommit: e.resolveBase(ctx),
 		updates:    make(chan update),
 		errs:       make(chan error),
 		rediscover: make(chan struct{}, 1),
+		base:       make(chan struct{}, 1),
 		jobs:       make(chan *checkJob, 1),
 		done:       make(chan checkDone),
 	}
@@ -206,6 +215,41 @@ func (e *Engine) Run(ctx context.Context) error {
 	fsw.Close() // ends the pump; later Adds fail with ErrClosed
 	wg.Wait()
 	return e.fatalErr
+}
+
+// gitDirs lists the folders under .git to watch: the shared .git folder
+// (HEAD of the main worktree, packed-refs, the worktrees folder appearing),
+// the worktrees folder, and the folder holding the base branch's ref.
+// Never objects or refs/enodia.
+func (e *Engine) gitDirs() []string {
+	dirs := []string{e.commonDir, e.wtDir}
+	if e.baseFile != "" {
+		dirs = append(dirs, filepath.Dir(e.baseFile))
+	}
+	return dirs
+}
+
+// baseRefFile returns the file git keeps the base branch's ref in when it
+// is not packed, or "" if the base is not a branch or remote-tracking ref.
+func (e *Engine) baseRefFile(ctx context.Context) string {
+	full, err := revParse(ctx, e.git, e.dir, "--symbolic-full-name", e.cfg.BaseBranch())
+	if err != nil || !strings.HasPrefix(full, "refs/heads/") && !strings.HasPrefix(full, "refs/remotes/") {
+		return ""
+	}
+	path, err := revParse(ctx, e.git, e.dir, "--path-format=absolute", "--git-path", full)
+	if err != nil {
+		return ""
+	}
+	return filepath.Clean(path)
+}
+
+// resolveBase returns the commit the base branch points at, or "".
+func (e *Engine) resolveBase(ctx context.Context) string {
+	commit, err := revParse(ctx, e.git, e.dir, "--verify", "--quiet", e.cfg.BaseBranch()+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return commit
 }
 
 // fatal stops the engine with err; Run returns the first such error.
@@ -278,6 +322,8 @@ func (e *Engine) pump(ctx context.Context, c *coordinator) {
 					l.push(".", false)
 				}
 				e.mu.Unlock()
+				c.signal(c.base)
+				c.signal(c.rediscover)
 				continue
 			}
 			select { // the coordinator owns results; hand the error over
@@ -291,18 +337,9 @@ func (e *Engine) pump(ctx context.Context, c *coordinator) {
 
 func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 	path := filepath.Clean(ev.Name)
-	parent := filepath.Dir(path)
-	switch {
-	case parent == e.commonDir:
-		if filepath.Base(path) == "worktrees" {
-			c.signal(c.rediscover)
-		}
+	if within(e.commonDir, path) {
+		e.dispatchGit(path, c)
 		return
-	case parent == e.wtDir:
-		c.signal(c.rediscover)
-		return
-	case within(e.commonDir, path):
-		return // never react to anything else under .git
 	}
 
 	e.mu.Lock()
@@ -321,6 +358,31 @@ func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 		return
 	}
 	l.push(rel, ev.Has(fsnotify.Create))
+}
+
+// dispatchGit handles an event under the shared .git folder. Only the
+// files named in the Engine comment matter; everything else is dropped.
+func (e *Engine) dispatchGit(path string, c *coordinator) {
+	e.mu.Lock()
+	l := e.heads[path]
+	e.mu.Unlock()
+	parent := filepath.Dir(path)
+	switch {
+	case l != nil:
+		// A worktree's HEAD changed: a branch switch, or a commit or reset
+		// on a detached HEAD. Re-snapshot it, and re-read the worktree
+		// list, since its branch and so its name may have changed.
+		l.push(".", false)
+		c.signal(c.rediscover)
+	case path == e.baseFile, path == filepath.Join(e.commonDir, "packed-refs"):
+		c.signal(c.base)
+	case path == filepath.Join(e.commonDir, "HEAD"):
+		// The main worktree is not an agent but switched branch: it may
+		// have become one.
+		c.signal(c.rediscover)
+	case parent == e.commonDir && filepath.Base(path) == "worktrees", parent == e.wtDir:
+		c.signal(c.rediscover)
+	}
 }
 
 // update is an agent loop's report to the coordinator.
@@ -348,20 +410,22 @@ type checkDone struct {
 // runs a merge check itself: it hands them to the worker goroutine, one
 // round at a time.
 type coordinator struct {
-	e         *Engine
-	agents    map[string]*agentLoop // by agent ID
-	ix        *overlap.Index
-	snaps     map[string]Snapshot
-	conflicts map[[2]string]merge.Conflict
-	checked   map[[2]string]bool // pairs whose result is current for their agents' work
-	dirty     map[[2]string]bool // pairs waiting for a check
-	inflight  *checkJob          // the round being checked, if any
-	initial   map[string]bool    // agents from the first discovery still waiting for a first update
-	ready     bool
+	e          *Engine
+	agents     map[string]*agentLoop // by agent ID
+	ix         *overlap.Index
+	snaps      map[string]Snapshot
+	conflicts  map[[2]string]merge.Conflict
+	checked    map[[2]string]bool // pairs whose result is current for their agents' work
+	dirty      map[[2]string]bool // pairs waiting for a check
+	inflight   *checkJob          // the round being checked, if any
+	initial    map[string]bool    // agents from the first discovery still waiting for a first update
+	ready      bool
+	baseCommit string
 
 	updates    chan update
 	errs       chan error // from the pump
 	rediscover chan struct{}
+	base       chan struct{}
 	jobs       chan *checkJob // to the worker; holds at most the one round in flight
 	done       chan checkDone // from the worker
 }
@@ -375,8 +439,9 @@ func (c *coordinator) signal(ch chan struct{}) {
 }
 
 func (c *coordinator) run(ctx context.Context, wg *sync.WaitGroup) {
-	discoverTimer := stoppedTimer()
+	discoverTimer, baseTimer := stoppedTimer(), stoppedTimer()
 	defer discoverTimer.Stop()
+	defer baseTimer.Stop()
 	c.discover(ctx, wg)
 	for {
 		select {
@@ -386,6 +451,10 @@ func (c *coordinator) run(ctx context.Context, wg *sync.WaitGroup) {
 			discoverTimer.Reset(c.e.rediscover)
 		case <-discoverTimer.C:
 			c.discover(ctx, wg)
+		case <-c.base:
+			baseTimer.Reset(c.e.rediscover)
+		case <-baseTimer.C:
+			c.checkBase(ctx)
 		case u := <-c.updates:
 			c.handle(u)
 		case d := <-c.done:
@@ -434,16 +503,24 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 		}
 		return
 	}
-	// The worktrees folder may have just been created.
-	if err := c.e.watch(c.e.wtDir); err != nil {
-		c.e.fatal(err)
-		return
+	// The worktrees folder, or the base ref's folder, may have just been
+	// created; watching an already-watched folder is harmless.
+	for _, dir := range c.e.gitDirs()[1:] {
+		if err := c.e.watch(dir); err != nil {
+			c.e.fatal(err)
+			return
+		}
 	}
 	seen := map[string]bool{}
+	var renamed []Agent
 	for _, a := range Agents(wts, c.e.cfg) {
 		seen[a.ID] = true
 		if l, ok := c.agents[a.ID]; ok {
+			old := l.getAgent()
 			l.setAgent(a)
+			if old.Name != a.Name || old.Worktree.Branch != a.Worktree.Branch || old.Worktree.Detached != a.Worktree.Detached {
+				renamed = append(renamed, a)
+			}
 			continue
 		}
 		lctx, cancel := context.WithCancel(ctx)
@@ -462,6 +539,15 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 	for id := range c.agents {
 		if !seen[id] {
 			c.remove(id)
+		}
+	}
+	// A new branch means a new name; tell the reader, with the work it
+	// already knows about.
+	for _, a := range renamed {
+		if s, ok := c.snaps[a.ID]; ok {
+			r := c.result(ResultUpdated, a)
+			r.Changes, r.Modified = s.Changes, s.Modified
+			c.e.emit(r)
 		}
 	}
 }
@@ -504,6 +590,22 @@ func (c *coordinator) forget(k [2]string) {
 	delete(c.dirty, k)
 }
 
+// checkBase re-reads the base branch after its ref changed. If it moved,
+// every agent's merge base may have moved: every agent is re-snapshotted,
+// and every pair that shares files is re-checked once its agents'
+// snapshots are in.
+func (c *coordinator) checkBase(ctx context.Context) {
+	commit := c.e.resolveBase(ctx)
+	if commit == c.baseCommit || ctx.Err() != nil {
+		return
+	}
+	c.baseCommit = commit
+	clear(c.checked)
+	for _, l := range c.agents {
+		l.push(".", false)
+	}
+}
+
 // handle folds one snapshot into the shared state, queues merge checks for
 // the pairs whose overlap changed, and emits a result.
 func (c *coordinator) handle(u update) {
@@ -525,7 +627,15 @@ func (c *coordinator) handle(u update) {
 	s := u.snap
 	prev, had := c.snaps[id]
 	if had && prev.Tree == s.Tree && prev.Head == s.Head && prev.MergeBase == s.MergeBase {
-		return // nothing changed (for example, an ignored file was touched)
+		// Nothing changed (for example, an ignored file was touched), but
+		// after a base move its pairs still need their check.
+		for other := range c.sharedWith(id) {
+			if k := pairKey(id, other); !c.checked[k] {
+				c.needCheck(k)
+			}
+		}
+		c.kick()
+		return
 	}
 	headMoved := had && (prev.Head != s.Head || prev.MergeBase != s.MergeBase)
 	if headMoved {
@@ -727,6 +837,7 @@ type agentLoop struct {
 
 	// Owned by the loop goroutine.
 	watched  map[string]bool
+	head     string // this worktree's HEAD file, once registered
 	lastTree string // tree of the last successful snapshot
 }
 
@@ -766,10 +877,15 @@ func (l *agentLoop) take() (pending map[string]bool, created []string) {
 
 func (l *agentLoop) run(ctx context.Context) {
 	defer l.unwatchAll()
-	if err := l.watchTree(ctx, l.root); err != nil {
-		l.fail(ctx, err)
-		if isFatal(err) {
-			return
+	for _, watch := range []func(context.Context) error{
+		func(ctx context.Context) error { return l.watchTree(ctx, l.root) },
+		l.watchHead,
+	} {
+		if err := watch(ctx); err != nil {
+			l.fail(ctx, err)
+			if isFatal(err) {
+				return
+			}
 		}
 	}
 	d := newDebouncer(l.e.quiet, l.e.maxWait)
@@ -867,6 +983,31 @@ func treeDelta(ctx context.Context, g *gitx.Git, dir, a, b string) map[string]bo
 	return delta
 }
 
+// watchHead registers this worktree's HEAD file, so a branch switch
+// triggers a snapshot even when no working file changes. A linked
+// worktree's HEAD lives in its own folder under .git/worktrees, which is
+// watched for that one file.
+func (l *agentLoop) watchHead(ctx context.Context) error {
+	head, err := revParse(ctx, l.e.git, l.root, "--path-format=absolute", "--git-path", "HEAD")
+	if err != nil {
+		return nil // the worktree may be going away; the snapshot will say
+	}
+	head = filepath.Clean(head)
+	if !within(l.e.commonDir, head) {
+		return nil
+	}
+	if dir := filepath.Dir(head); dir != l.e.commonDir {
+		if err := l.add(dir); err != nil {
+			return err
+		}
+	}
+	l.e.mu.Lock()
+	l.e.heads[head] = l
+	l.e.mu.Unlock()
+	l.head = head
+	return nil
+}
+
 func (l *agentLoop) send(ctx context.Context, u update) {
 	select {
 	case l.c.updates <- u:
@@ -960,6 +1101,13 @@ func (l *agentLoop) add(dir string) error {
 }
 
 func (l *agentLoop) unwatchAll() {
+	if l.head != "" {
+		l.e.mu.Lock()
+		if l.e.heads[l.head] == l {
+			delete(l.e.heads, l.head)
+		}
+		l.e.mu.Unlock()
+	}
 	for dir := range l.watched {
 		_ = l.e.fsw.Remove(dir) // fails harmlessly if the folder is gone or the watcher closed
 	}
