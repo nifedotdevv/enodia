@@ -119,9 +119,12 @@ func TestPrintStatus(t *testing.T) {
 			{ID: a.ID, Name: a.Name, Branch: "feat/payments", ChangedFiles: 3, LastChange: at(5 * time.Second)},
 			{ID: "/w/c", Name: "c", Detached: true, Error: "snapshot failed:\nfatal: bad"},
 		},
-		Overlaps:  []daemon.OverlapStatus{{File: "shared.go", Agents: []daemon.AgentRef{b, a}}},
-		Conflicts: []daemon.ConflictStatus{{Type: "content", File: "shared.go", A: b, B: a}},
-		Daemon:    daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second)},
+		Overlaps: []daemon.OverlapStatus{{File: "shared.go", Agents: []daemon.AgentRef{b, a}}},
+		Conflicts: []daemon.ConflictStatus{
+			{Type: "content", File: "shared.go", A: b, B: a},
+			{Type: "modify/delete", File: "old.go", A: a, B: daemon.AgentRef{ID: "base:main", Name: "main", Base: true}},
+		},
+		Daemon: daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second)},
 	}
 	var out bytes.Buffer
 	printStatus(&out, st, now)
@@ -136,8 +139,9 @@ c                (detached)       0        -
 Overlaps (1)
   shared.go  feat/billing-ui, feat/payments
 
-Conflicts (1)
-  content  shared.go  feat/billing-ui x feat/payments
+Conflicts (2)
+  content        shared.go  feat/billing-ui x feat/payments
+  modify/delete  old.go     feat/payments vs main
 
 Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
 `

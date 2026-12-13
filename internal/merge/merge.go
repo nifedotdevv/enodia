@@ -32,17 +32,19 @@ var snapshotEnv = []string{
 
 // Side is one agent's current work, as merge checks need it.
 type Side struct {
-	ID   string // agent ID (absolute worktree path)
+	ID   string // agent ID (absolute worktree path), or the base branch's ID
 	Name string // display name
-	Dir  string // worktree folder to run git in
+	Dir  string // folder to run git in
 	Head string // commit checked out
-	Tree string // snapshot tree of the full working state
+	Tree string // snapshot tree of the full working state; unused for the base
+	Base bool   // the base branch's tip: Head is merged as it is, with no snapshot
 }
 
-// AgentRef identifies an agent in a result.
+// AgentRef identifies an agent, or the base branch, in a result.
 type AgentRef struct {
-	ID   string // absolute worktree path
+	ID   string // absolute worktree path, or the base branch's ID
 	Name string // display name
+	Base bool   // the base branch, not an agent
 }
 
 // ConflictType says how a file conflicts. It comes from the stable
@@ -128,11 +130,16 @@ func Check(ctx context.Context, g *gitx.Git, ix *overlap.Index, sides map[string
 
 // CheckPairs test-merges the given pairs one at a time, in order, and
 // returns one result per pair checked. sides maps agent ID to its current
-// work; a pair missing a side is skipped. If ctx is cancelled, the
-// remaining pairs are returned with ctx's error.
+// work; a pair missing a side is skipped. A Base side is the base branch's
+// tip commit, merged as it is. Run git in the agent's folder: put the agent
+// first (as A) in a pair with the base. If ctx is cancelled, the remaining
+// pairs are returned with ctx's error.
 func CheckPairs(ctx context.Context, g *gitx.Git, pairs []overlap.Pair, sides map[string]Side) []PairResult {
 	commits := map[string]string{} // agent ID → snapshot commit, made once per call
 	commitFor := func(s Side) (string, error) {
+		if s.Base {
+			return s.Head, nil
+		}
 		if c, ok := commits[s.ID]; ok {
 			return c, nil
 		}
@@ -150,7 +157,7 @@ func CheckPairs(ctx context.Context, g *gitx.Git, pairs []overlap.Pair, sides ma
 		if !okA || !okB {
 			continue
 		}
-		r := PairResult{A: AgentRef{ID: sa.ID, Name: sa.Name}, B: AgentRef{ID: sb.ID, Name: sb.Name}}
+		r := PairResult{A: AgentRef{ID: sa.ID, Name: sa.Name, Base: sa.Base}, B: AgentRef{ID: sb.ID, Name: sb.Name, Base: sb.Base}}
 		if r.Err = ctx.Err(); r.Err != nil {
 			out = append(out, r)
 			continue

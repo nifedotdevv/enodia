@@ -10,9 +10,10 @@ Requires Go 1.24+ and git 2.38+.
 
 ```sh
 make build            # builds bin/enodia
-make test             # go test ./... (everything)
+make test             # go test ./... (every unit and integration test)
 make test-fast        # go test -short ./... (skips tests that wait in real time)
-make lint             # go vet ./...
+make e2e              # end-to-end: the real binary, a temp repo, scripted agents
+make lint             # go vet, the end-to-end test included
 ./bin/enodia doctor   # checks git version and that you're in a git repo
 ./bin/enodia version
 ```
@@ -29,6 +30,8 @@ enodia status --check         # exit 1 if any conflicts exist
 enodia down                   # stop the daemon
 enodia up --foreground        # debug: run attached, print each result; Ctrl-C stops
 ```
+
+Conflicts are found between agents (`feat/a x feat/b`) and, once the base branch has moved on, between an agent and the base (`feat/b vs main`), for example after another agent's work has been merged.
 
 There is one daemon per repository; every worktree of the repository reaches it. Its socket lives in `$XDG_RUNTIME_DIR/enodia/` (or a private folder in the system temp folder) and its log in `$XDG_STATE_HOME/enodia/` (or `~/.local/state/enodia/`).
 
@@ -54,4 +57,5 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 
 - [Docs index](docs/README.md)
 - [Product requirements (PRD)](docs/PRD.md)
+- [Phase 1 report](docs/phase-1-report.md)
 - [Research review](docs/research-review.md)

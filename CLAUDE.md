@@ -26,10 +26,12 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 
 ## Watching: `internal/watcher` engine
 
-- **Never react to the rest of `.git`.** Snapshots write objects there, so reacting would loop forever. Under `.git` the engine reacts only to: each worktree's `HEAD` (branch switch, or a detached HEAD moving: re-snapshot that worktree), the base branch's loose ref file and `packed-refs` (re-resolve the base; if it moved, re-snapshot every agent and re-check every overlapping pair), and the `worktrees` folder (re-read `git worktree list`). It never watches `objects/` or `refs/enodia/`; every other event under `.git` is dropped. Agent commits on a branch change no working file and need no snapshot.
+- **Never react to the rest of `.git`.** Snapshots write objects there, so reacting would loop forever. Under `.git` the engine reacts only to: each worktree's `HEAD` (branch switch, or a detached HEAD moving: re-snapshot that worktree), the base branch's loose ref file and `packed-refs` (re-resolve the base; if it moved, re-snapshot every agent and re-check every overlapping pair and every agent the base has moved past), and the `worktrees` folder (re-read `git worktree list`). It never watches `objects/` or `refs/enodia/`; every other event under `.git` is dropped. Agent commits on a branch change no working file and need no snapshot.
 - **One watch per folder.** fsnotify is not recursive on Linux: watch each folder, add watches for new folders as they appear, and skip folders git ignores (checked with `git check-ignore`), nested repositories and symlinks.
 - **Debounce per worktree:** 500 ms of quiet, never more than 2 s after the first event.
 - **Caps:** one snapshot at a time per worktree; merge checks run on their own worker goroutine, one round at a time, and only for pairs whose shared files or overlap changed. A check result whose inputs changed while it ran is dropped and the pair is checked again.
+- **Agents are also checked against the base branch.** When the base has moved past an agent's merge base, the agent's snapshot is test-merged with the base's tip commit (no snapshot for the base), but only if the base changed one of the agent's files since that merge base (one tree diff, cached per merge base and tip). These checks share the worker and its queue, and are reported as `<agent> vs <base>`.
+- **A base move never leaves a gap.** While the base moves, the conflicts reported stay as they were until every agent has a snapshot started after the move and no check is waiting or running; then they switch in one step (at most 10 s later). So when A's work lands on the base, `A x B` turns into `B vs main` with no moment showing neither.
 - **Nothing waits on a check or a reader.** The coordinator never runs a merge check itself, so file events, snapshots and worktree changes carry on during a slow check. Results go through an outbox that never blocks: a slow reader gets fewer, newer results (latest state wins), never a stalled engine.
 - **Watch limits are errors, never a reason to poll.** `Engine.Run` returns an error wrapping `ErrWatchLimit` that says how to raise the limit.
 
@@ -47,15 +49,17 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.
 - Every git call in tests uses isolated config (`internal/gittest`: empty `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, temp `HOME` and `XDG_CONFIG_HOME`, local user and `commit.gpgsign=false`). No test may ever prompt.
 - Unit tests for pure logic, integration tests against temp repos, end-to-end tests with scripted agents.
+- The end-to-end test (`test/e2e`, behind the `e2e` build tag, run with `make e2e`) builds and runs the real binary. It stops every daemon it starts and removes every temp folder even when it fails or is interrupted.
 - Tests that wait in real time (debounce windows, file events, timeouts) call `gittest.Slow(t)` so `go test -short` skips them.
 
 ## Commands
 
 ```sh
 make build            # bin/enodia
-make test             # go test ./... (everything)
+make test             # go test ./... (every unit and integration test)
 make test-fast        # go test -short ./... (skips tests that wait in real time)
-make lint             # go vet ./...
+make e2e              # end-to-end: the real binary, a temp repo, scripted agents
+make lint             # go vet, the end-to-end test included
 go test -race ./...   # must pass before every commit
 ```
 
@@ -63,11 +67,12 @@ go test -race ./...   # must pass before every commit
 
 - Commit only as the repository owner's own git identity (from git config). Never pass `--author` or identity overrides.
 - No AI attribution anywhere: no `Co-Authored-By` trailers, "Generated with" lines or similar, in commits, PRs or files.
-- One commit per step, after `make test`, `go vet ./...` and `go test -race ./...` pass.
+- One commit per step, after `make test`, `make lint`, `go test -race ./...` and `make e2e` pass.
 - Never push without asking first.
 
 ## Docs
 
 - [docs/PRD.md](docs/PRD.md): product requirements, architecture, performance budget and roadmap.
-- [docs/phase-1-plan.md](docs/phase-1-plan.md): the current phase's steps and acceptance tests.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): the current phase's steps and acceptance tests, and the gate demo.
+- [docs/phase-1-report.md](docs/phase-1-report.md): what Phase 1 built, its measured numbers and known limitations.
 - [docs/research-review.md](docs/research-review.md): the research behind the design.

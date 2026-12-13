@@ -445,3 +445,42 @@ func TestConflictTypes(t *testing.T) {
 		t.Fatalf("conflict types = %v, want %v", got, want)
 	}
 }
+
+// TestCheckPairsWithBase test-merges an agent's uncommitted work against
+// the base branch's tip, which moved on after the agent started: the tip
+// is merged as it is, and the result names the base.
+func TestCheckPairsWithBase(t *testing.T) {
+	r := gittest.NewRepo(t)
+	r.Write(r.Dir, "shared.go", lines(12, nil))
+	r.Commit(r.Dir, "base")
+	a := r.AddWorktree("agent-a", "feat/a")
+	r.Write(a, "shared.go", lines(12, map[int]string{4: "A"})) // uncommitted
+	r.Write(r.Dir, "shared.go", lines(12, map[int]string{4: "main"}))
+	r.Commit(r.Dir, "main moves on")
+	tip := r.Run(r.Dir, "rev-parse", "HEAD")
+
+	_, sides := state(t, r)
+	base := merge.Side{ID: "base:main", Name: "main", Dir: r.Dir, Head: tip, Base: true}
+	sides[base.ID] = base
+	results := merge.CheckPairs(context.Background(), r.Git(), []overlap.Pair{{A: a, B: base.ID, Files: []string{"shared.go"}}}, sides)
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("results = %+v, want one checked pair", results)
+	}
+	res := results[0]
+	if res.A != (merge.AgentRef{ID: a, Name: "feat/a"}) || res.B != (merge.AgentRef{ID: "base:main", Name: "main", Base: true}) {
+		t.Errorf("sides = %+v and %+v, want feat/a and the base", res.A, res.B)
+	}
+	if want := []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent}}; !reflect.DeepEqual(res.Files, want) {
+		t.Errorf("files = %+v, want %+v", res.Files, want)
+	}
+
+	// Main takes a compatible change instead: clean.
+	r.Write(r.Dir, "shared.go", lines(12, map[int]string{4: "A"}))
+	r.Commit(r.Dir, "main takes the same change")
+	base.Head = r.Run(r.Dir, "rev-parse", "HEAD")
+	sides[base.ID] = base
+	results = merge.CheckPairs(context.Background(), r.Git(), []overlap.Pair{{A: a, B: base.ID, Files: []string{"shared.go"}}}, sides)
+	if len(results) != 1 || results[0].Err != nil || len(results[0].Files) != 0 {
+		t.Errorf("results = %+v, want one clean pair", results)
+	}
+}

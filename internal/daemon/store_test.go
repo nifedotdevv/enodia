@@ -16,6 +16,8 @@ func TestStore(t *testing.T) {
 	b := watcher.Agent{ID: "/wt/b", Name: "wt-b", Worktree: watcher.Worktree{Path: "/wt/b", Detached: true, Head: "def"}}
 	ra, rb := merge.AgentRef{ID: a.ID, Name: a.Name}, merge.AgentRef{ID: b.ID, Name: b.Name}
 	conflict := merge.Conflict{A: ra, B: rb, Files: []merge.FileConflict{{Path: "x.go", Type: merge.ConflictContent}, {Path: "y.go", Type: merge.ConflictModifyDelete}}}
+	main := merge.AgentRef{ID: "base:main", Name: "main", Base: true}
+	withMain := merge.Conflict{A: rb, B: main, Files: []merge.FileConflict{{Path: "z.go", Type: merge.ConflictContent}}}
 
 	s.apply(watcher.Result{Kind: watcher.ResultUpdated, Time: t0.Add(time.Minute), Agent: a, Modified: t0.Add(30 * time.Second),
 		Changes: []watcher.FileChange{{Kind: watcher.Modified, Path: "x.go"}}})
@@ -25,7 +27,7 @@ func TestStore(t *testing.T) {
 	s.apply(watcher.Result{Kind: watcher.ResultChecked, Time: t0.Add(4 * time.Minute),
 		Overlaps: []watcher.OverlapRef{{File: "x.go", Agents: []merge.AgentRef{ra, rb}}}, Conflicts: []merge.Conflict{conflict}})
 	s.apply(watcher.Result{Kind: watcher.ResultError, Time: t0.Add(5 * time.Minute), Err: errors.New("file watcher: overflow"),
-		Overlaps: []watcher.OverlapRef{{File: "x.go", Agents: []merge.AgentRef{ra, rb}}}, Conflicts: []merge.Conflict{conflict}})
+		Overlaps: []watcher.OverlapRef{{File: "x.go", Agents: []merge.AgentRef{ra, rb}}}, Conflicts: []merge.Conflict{conflict, withMain}})
 
 	st := s.status(t0.Add(10 * time.Minute))
 	if st.Ready || st.Repo != "/repo" || st.Base != "main" {
@@ -42,9 +44,10 @@ func TestStore(t *testing.T) {
 	if gb.Name != "wt-b" || gb.Branch != "" || !gb.Detached || gb.LastChange == nil || !gb.LastChange.Equal(t0.Add(2*time.Minute)) {
 		t.Errorf("agent b = %+v (a deletion dates from when it was seen)", gb)
 	}
-	if len(st.Conflicts) != 2 || st.Conflicts[0] != (ConflictStatus{Type: "content", File: "x.go", A: AgentRef(ra), B: AgentRef(rb)}) ||
-		st.Conflicts[1].Type != "modify/delete" || st.Conflicts[1].File != "y.go" {
-		t.Errorf("conflicts = %+v, want one per file with its type", st.Conflicts)
+	if len(st.Conflicts) != 3 || st.Conflicts[0] != (ConflictStatus{Type: "content", File: "x.go", A: AgentRef(ra), B: AgentRef(rb)}) ||
+		st.Conflicts[1].Type != "modify/delete" || st.Conflicts[1].File != "y.go" ||
+		st.Conflicts[2] != (ConflictStatus{Type: "content", File: "z.go", A: AgentRef(rb), B: AgentRef{ID: "base:main", Name: "main", Base: true}}) {
+		t.Errorf("conflicts = %+v, want one per file with its type, the last with main", st.Conflicts)
 	}
 	if len(st.Overlaps) != 1 || st.Overlaps[0].File != "x.go" {
 		t.Errorf("overlaps = %+v", st.Overlaps)

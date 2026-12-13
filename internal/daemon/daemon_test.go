@@ -65,7 +65,11 @@ func (s *syncBuffer) String() string {
 
 // testPaths keeps a test's daemon files in its own temp folder.
 func testPaths(t *testing.T) Paths {
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "ed-") // short: socket paths have a length limit, and test names are long
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	run := filepath.Join(dir, "run")
 	return Paths{
 		RuntimeDir: run,
@@ -406,21 +410,25 @@ func TestProtocol(t *testing.T) {
 	}
 	defer conn.Close()
 	buf := make([]byte, 1<<16)
+	read := func(after string) string {
+		t.Helper()
+		var out []byte
+		for !bytes.HasSuffix(out, []byte("\n")) {
+			n, err := conn.Read(buf)
+			if err != nil {
+				t.Fatalf("after %s: %v (read %q)", after, err, out)
+			}
+			out = append(out, buf[:n]...)
+		}
+		return string(out)
+	}
 	ask := func(line string) string {
 		t.Helper()
 		conn.SetDeadline(time.Now().Add(2 * time.Second))
 		if _, err := conn.Write([]byte(line + "\n")); err != nil {
 			t.Fatal(err)
 		}
-		var out []byte
-		for !bytes.HasSuffix(out, []byte("\n")) {
-			n, err := conn.Read(buf)
-			if err != nil {
-				t.Fatalf("after %q: %v (read %q)", line, err, out)
-			}
-			out = append(out, buf[:n]...)
-		}
-		return string(out)
+		return read(fmt.Sprintf("%q", line))
 	}
 	// Several requests on one connection, each answered on one line.
 	tests := []struct{ req, want string }{
@@ -437,12 +445,21 @@ func TestProtocol(t *testing.T) {
 		}
 	}
 	// A request too long to be real gets an error, then the connection closes.
-	got := ask(`{"v":1,"type":"` + strings.Repeat("x", maxRequestBytes) + `"}`)
+	// The daemon answers as soon as maxRequestBytes have arrived with no
+	// newline, so the test sends exactly that much: a longer write races
+	// the close and, with macOS's small socket buffers, can fail with a
+	// broken pipe after the daemon has already answered.
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	long := `{"v":1,"type":"` + strings.Repeat("x", maxRequestBytes)
+	if _, err := conn.Write([]byte(long[:maxRequestBytes])); err != nil {
+		t.Fatal(err)
+	}
+	got := read("a too-long request")
 	if !strings.Contains(got, `"code":"bad_request","message":"request longer than`) {
 		t.Errorf("long request: %s", got)
 	}
-	if _, err := conn.Read(buf); err == nil {
-		t.Error("connection still open after a too-long request")
+	if _, err := conn.Read(buf); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("connection still open after a too-long request (read: %v)", err)
 	}
 }
 

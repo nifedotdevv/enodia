@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  # Pushes to main, and pull requests (which run once, not twice, for a
+  # branch in this repository); workflow_dispatch allows a run by hand.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (vet, test -race, e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Isolate git config
+        # Every git call in the tests already uses its own empty config;
+        # this keeps the rest of the job off the runner's config too.
+        run: |
+          : > "$RUNNER_TEMP/empty.gitconfig"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/empty.gitconfig" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_NOSYSTEM=1" >> "$GITHUB_ENV"
+      - name: Versions
+        run: go version && git --version
+      - name: go vet
+        run: make lint
+      # -count=1: setup-go restores Go's build cache, test results included,
+      # so without it unchanged packages would report a cached pass.
+      - name: make test (-race)
+        run: make test TESTFLAGS="-race -count=1"
+      - name: make e2e
+        run: make e2e
+
+  macos:
+    name: macOS (test-fast)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Isolate git config
+        run: |
+          : > "$RUNNER_TEMP/empty.gitconfig"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/empty.gitconfig" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_NOSYSTEM=1" >> "$GITHUB_ENV"
+      - name: Versions
+        run: go version && git --version
+      - name: make test-fast
+        run: make test-fast TESTFLAGS=-count=1
