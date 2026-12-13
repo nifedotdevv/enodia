@@ -1,0 +1,135 @@
+package daemon
+
+import (
+	"time"
+)
+
+// ProtocolVersion is the socket protocol's version.
+//
+// The protocol is JSON lines: the client writes one Request per line and
+// reads one Response per line, and may send several requests on one
+// connection. It is built to grow without breaking clients:
+//   - both sides ignore fields they do not know;
+//   - a new request type, such as Phase 2's check_edit or claim, carries
+//     its arguments in a field named after it (`"check_edit": {...}`), and
+//     its answer comes back the same way in the Response;
+//   - a daemon answers a type it does not know with CodeUnknownType, so a
+//     newer client can tell an older daemon apart and fall back;
+//   - V goes up only for a change old clients cannot ignore. A daemon
+//     refuses requests with a V newer than its own (CodeUnsupportedVersion).
+const ProtocolVersion = 1
+
+// Request types.
+const (
+	TypePing     = "ping"     // is the daemon up, and which one
+	TypeStatus   = "status"   // agents, overlaps, conflicts and daemon health
+	TypeShutdown = "shutdown" // stop; the connection closes once the daemon has stopped
+)
+
+// Request is one line from a client.
+type Request struct {
+	V    int    `json:"v"`            // protocol version the client speaks
+	ID   string `json:"id,omitempty"` // echoed in the response
+	Type string `json:"type"`
+}
+
+// Response is one line from the daemon.
+type Response struct {
+	V      int     `json:"v"`
+	ID     string  `json:"id,omitempty"`
+	Type   string  `json:"type"`
+	OK     bool    `json:"ok"`
+	Error  *Error  `json:"error,omitempty"`
+	Ping   *Ping   `json:"ping,omitempty"`
+	Status *Status `json:"status,omitempty"`
+}
+
+// Error codes.
+const (
+	CodeBadRequest         = "bad_request"         // not valid JSON, missing v, or too long
+	CodeUnsupportedVersion = "unsupported_version" // v is newer than the daemon's
+	CodeUnknownType        = "unknown_type"        // a request type this daemon does not know
+)
+
+// Error is a failed request.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// Ping says which daemon answered.
+type Ping struct {
+	PID      int       `json:"pid"`
+	Version  string    `json:"version"` // Enodia's version
+	Protocol int       `json:"protocol"`
+	Repo     string    `json:"repo"`
+	Started  time.Time `json:"started"`
+	Ready    bool      `json:"ready"` // every agent has had its first snapshot
+}
+
+// Status is the full picture, built from memory.
+type Status struct {
+	Repo      string           `json:"repo"`
+	Base      string           `json:"base"`
+	Ready     bool             `json:"ready"`
+	Agents    []AgentStatus    `json:"agents"`    // sorted by name
+	Overlaps  []OverlapStatus  `json:"overlaps"`  // sorted by file
+	Conflicts []ConflictStatus `json:"conflicts"` // sorted by agents, then file
+	Daemon    DaemonStatus     `json:"daemon"`
+}
+
+// AgentRef names an agent.
+type AgentRef struct {
+	ID   string `json:"id"` // worktree path
+	Name string `json:"name"`
+}
+
+// AgentStatus is one agent's current work.
+type AgentStatus struct {
+	ID           string       `json:"id"` // worktree path
+	Name         string       `json:"name"`
+	Branch       string       `json:"branch,omitempty"` // short branch name; empty when detached
+	Detached     bool         `json:"detached,omitempty"`
+	Head         string       `json:"head,omitempty"`
+	ChangedFiles int          `json:"changed_files"`
+	Changes      []FileChange `json:"changes"`
+	// LastChange is when the agent last changed one of its changed files
+	// (the newest modification time), or when Enodia saw the change if
+	// those files are gone; absent when there are no changes.
+	LastChange *time.Time `json:"last_change,omitempty"`
+	Error      string     `json:"error,omitempty"` // the last snapshot failure, until the next success
+}
+
+// FileChange is one changed file relative to the base.
+type FileChange struct {
+	Kind    string `json:"kind"` // A, M, D or R
+	Path    string `json:"path"`
+	OldPath string `json:"old_path,omitempty"` // renames only
+}
+
+// OverlapStatus is a file two or more agents are changing.
+type OverlapStatus struct {
+	File   string     `json:"file"`
+	Agents []AgentRef `json:"agents"`
+}
+
+// ConflictStatus says merging two agents' work would conflict in one file.
+type ConflictStatus struct {
+	Type string   `json:"type"` // content, add/add, modify/delete, rename/delete, ...
+	File string   `json:"file"`
+	A    AgentRef `json:"a"`
+	B    AgentRef `json:"b"`
+}
+
+// DaemonStatus is the daemon's health.
+type DaemonStatus struct {
+	PID           int        `json:"pid"`
+	Version       string     `json:"version"`
+	Protocol      int        `json:"protocol"`
+	Started       time.Time  `json:"started"`
+	UptimeSeconds int64      `json:"uptime_seconds"`
+	LastCheck     *time.Time `json:"last_check,omitempty"` // when the last merge check finished
+	LastError     string     `json:"last_error,omitempty"` // the last engine-wide error
+}

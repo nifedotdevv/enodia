@@ -1,0 +1,120 @@
+package daemon
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+// ErrNotRunning means no daemon answers on the socket.
+var ErrNotRunning = errors.New("enodia is not running for this repository")
+
+// Client talks to a daemon over its socket.
+type Client struct {
+	conn    net.Conn
+	r       *bufio.Reader
+	timeout time.Duration
+	next    int
+}
+
+// Dial connects to the daemon's socket. timeout bounds the connection and
+// each later request. It returns ErrNotRunning if nothing is listening.
+func Dial(socket string, timeout time.Duration) (*Client, error) {
+	d := net.Dialer{Timeout: timeout}
+	conn, err := d.Dial("unix", socket)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, ErrNotRunning
+		}
+		return nil, err
+	}
+	return &Client{conn: conn, r: bufio.NewReader(conn), timeout: timeout}, nil
+}
+
+// Close closes the connection.
+func (c *Client) Close() error { return c.conn.Close() }
+
+// Do sends one request and returns the daemon's response. A failed
+// request returns the response and its *Error.
+func (c *Client) Do(req Request) (Response, error) {
+	if req.V == 0 {
+		req.V = ProtocolVersion
+	}
+	if req.ID == "" {
+		c.next++
+		req.ID = strconv.Itoa(c.next)
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		return Response{}, err
+	}
+	c.conn.SetDeadline(time.Now().Add(c.timeout))
+	if _, err := c.conn.Write(append(data, '\n')); err != nil {
+		return Response{}, err
+	}
+	line, err := c.r.ReadBytes('\n')
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return Response{}, fmt.Errorf("the daemon closed the connection: %w", err)
+		}
+		return Response{}, err
+	}
+	var resp Response
+	if err := json.Unmarshal(line, &resp); err != nil {
+		return Response{}, fmt.Errorf("reading the daemon's response: %w", err)
+	}
+	if !resp.OK {
+		if resp.Error == nil {
+			resp.Error = &Error{Code: "unknown", Message: "request failed"}
+		}
+		return resp, resp.Error
+	}
+	return resp, nil
+}
+
+// Ping asks which daemon is running.
+func (c *Client) Ping() (Ping, error) {
+	resp, err := c.Do(Request{Type: TypePing})
+	if err != nil {
+		return Ping{}, err
+	}
+	if resp.Ping == nil {
+		return Ping{}, errors.New("ping response has no ping")
+	}
+	return *resp.Ping, nil
+}
+
+// Status asks for the full picture.
+func (c *Client) Status() (Status, error) {
+	resp, err := c.Do(Request{Type: TypeStatus})
+	if err != nil {
+		return Status{}, err
+	}
+	if resp.Status == nil {
+		return Status{}, errors.New("status response has no status")
+	}
+	return *resp.Status, nil
+}
+
+// Shutdown asks the daemon to stop and waits, up to wait, until it has:
+// the daemon closes this connection only after removing its socket and
+// releasing its lock.
+func (c *Client) Shutdown(wait time.Duration) error {
+	if _, err := c.Do(Request{Type: TypeShutdown}); err != nil {
+		return err
+	}
+	c.conn.SetDeadline(time.Now().Add(wait))
+	if _, err := c.r.ReadByte(); errors.Is(err, io.EOF) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("waiting for the daemon to stop: %w", err)
+	}
+	return errors.New("unexpected data from the daemon after shutdown")
+}
