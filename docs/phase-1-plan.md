@@ -34,3 +34,7 @@ Get the branch watcher, overlap detection and `enodia status` working with two l
 | 1.5 Event-driven watcher | `fsnotify` plus a debounce (about 0.5 s) triggers re-snapshots, with no polling | An edit in a worktree updates its snapshot within 2 s; idle CPU stays near zero |
 | 1.6 Daemon and status | `enodia up` runs the daemon on a user-only Unix socket; `enodia status` lists agents, branches, overlaps and conflicts | End-to-end: two scripted agents create a conflict and `enodia status` shows it |
 | 1.7 Gate demo script | A repeatable script for the gate demo | The script shows a conflict flagged before either branch is merged |
+
+## Known limitations
+
+- **Tracked files inside ignored folders are not watched.** The watcher skips any folder that `git check-ignore` reports as ignored, so a file that was force-added (`git add -f`) inside an ignored folder, such as `build/keep.txt` under a `build/` rule, does not trigger a snapshot when edited. Its changes still appear in the next snapshot that another edit triggers.
