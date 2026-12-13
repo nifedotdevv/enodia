@@ -30,6 +30,8 @@ enodia down                   # stop the daemon
 enodia up --foreground        # debug: run attached, print each result; Ctrl-C stops
 ```
 
+Conflicts are found between agents (`feat/a x feat/b`) and, once the base branch has moved on, between an agent and the base (`feat/b vs main`), for example after another agent's work has been merged.
+
 There is one daemon per repository; every worktree of the repository reaches it. Its socket lives in `$XDG_RUNTIME_DIR/enodia/` (or a private folder in the system temp folder) and its log in `$XDG_STATE_HOME/enodia/` (or `~/.local/state/enodia/`).
 
 Settings come from git config: `git config enodia.base develop` changes the branch agents start from (default `main`), and `git config enodia.includeBaseWorktree true` counts a worktree on that branch as an agent too.

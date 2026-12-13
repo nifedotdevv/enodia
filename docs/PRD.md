@@ -57,7 +57,7 @@ V1 ships six features that together stop two to five local agents from colliding
 | --- | --- | --- | --- |
 | 1 | Agent activity tracking | Watches every agent's worktree or branch and records which files and functions it is changing | A change shows up in Enodia within 2 seconds, with no action by the agent |
 | 2 | Work claiming | Marks a file or function as owned by the agent that first changes it; agents can also claim explicitly | Claims sync across worktrees through git refs; a second agent touching a claimed file is flagged |
-| 3 | Early conflict detection | Test-merges every pair of live branches in the background with `git merge-tree` | Overlapping hunks and textual conflicts are reported before either branch is merged |
+| 3 | Early conflict detection | Test-merges every pair of live branches, and each branch against the base branch once the base has moved on, in the background with `git merge-tree` | Overlapping hunks and textual conflicts are reported before either branch is merged, including conflicts with work already merged into the base |
 | 4 | Breaking change alerts | Detects changes to exported functions and types and finds callers on other branches | An agent whose code calls a changed signature is warned within one check cycle |
 | 5 | In-context warnings | Delivers each warning into the agent's context through harness hooks, just before an edit | In Claude Code, a warning appears in the agent's context before the conflicting edit runs |
 | 6 | Status view | `enodia status` lists agents, branches, claims and open conflicts, updating live | One command shows the full picture for up to 5 agents |
