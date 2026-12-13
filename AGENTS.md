@@ -1,0 +1,50 @@
+# Enodia
+
+Enodia is a coordination layer for parallel AI coding agents. It is a single Go binary that runs a local daemon beside agents such as Claude Code, Codex and Cursor. It watches each agent's git worktree, tracks who is changing which files, test-merges agents' work in the background with `git merge-tree`, and warns agents through harness hooks before they edit, so parallel agents stop duplicating work and breaking each other's code.
+
+## Design rules
+
+- **Event-driven, never poll.** React to OS file events and git hooks, debounced; never poll `git status` or the file system on a timer.
+- **Hooks are fast and fail open.** A hook answers from in-memory state in under 50 ms. If the daemon is slow or down, the hook returns nothing after 200 ms and the agent carries on as if Enodia were not there.
+- **Read-only toward user code.** Never edit files, switch branches, commit, push or touch the real index. Enodia's only writes are git objects and refs under `refs/enodia/`.
+- **Merge checks never use a working folder.** Use `git merge-tree --write-tree`, which works inside git's object store.
+- **Facts, not free text.** Build every warning from structured data (agent, branch, file, symbol, time). Never pass one agent's messages, commit text or other free text into another agent's context.
+- **Local only.** The socket is readable only by the user's account. No network listener, no telemetry.
+- **Standard library first.** Add a dependency only when the standard library cannot reasonably do the job.
+
+## Running git: `internal/gitx`
+
+`internal/gitx` is the only production code that runs git. Keep these rules when changing it:
+
+- **Allowlist.** Only these subcommands run: `worktree list`, `rev-parse`, `merge-base`, `diff`, `ls-files`, `status`, `read-tree`, `add`, `write-tree`, `merge-tree`, `cat-file`. Anything else, including global options before the subcommand (such as `-c`) and `diff --output`, is refused.
+- **Temp index only.** `add` and `read-tree` run only when `GIT_INDEX_FILE` names an absolute path inside the system temp folder, so the real index is never written.
+- **Clean environment.** Inherited variables that redirect git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` and similar) are stripped. Every call sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, never reads stdin and has a timeout (5 s by default).
+- **Never `git diff HEAD` against a worktree.** It rewrites the real index to refresh timestamps and takes `index.lock`, even with `GIT_OPTIONAL_LOCKS=0`. List changes by diffing trees instead (see `internal/watcher/snapshot.go`).
+
+## Tests
+
+- Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.
+- Every git call in tests uses isolated config (`internal/gittest`: empty `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, temp `HOME` and `XDG_CONFIG_HOME`, local user and `commit.gpgsign=false`). No test may ever prompt.
+- Unit tests for pure logic, integration tests against temp repos, end-to-end tests with scripted agents.
+
+## Commands
+
+```sh
+make build            # bin/enodia
+make test             # go test ./...
+make lint             # go vet ./...
+go test -race ./...   # must pass before every commit
+```
+
+## Git
+
+- Commit only as the repository owner's own git identity (from git config). Never pass `--author` or identity overrides.
+- No AI attribution anywhere: no `Co-Authored-By` trailers, "Generated with" lines or similar, in commits, PRs or files.
+- One commit per step, after `make test`, `go vet ./...` and `go test -race ./...` pass.
+- Never push without asking first.
+
+## Docs
+
+- [docs/PRD.md](docs/PRD.md): product requirements, architecture, performance budget and roadmap.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): the current phase's steps and acceptance tests.
+- [docs/research-review.md](docs/research-review.md): the research behind the design.
