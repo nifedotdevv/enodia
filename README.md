@@ -57,4 +57,5 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 
 - [Docs index](docs/README.md)
 - [Product requirements (PRD)](docs/PRD.md)
+- [Phase 1 report](docs/phase-1-report.md)
 - [Research review](docs/research-review.md)
