@@ -61,7 +61,7 @@ func (c *cli) status(args []string) int {
 func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	header := fmt.Sprintf("%s (base %s)", clean(st.Repo), clean(st.Base))
 	if !st.Ready {
-		header += ", still taking first snapshots"
+		header += ", still taking first snapshots and merge checks"
 	}
 	fmt.Fprintln(w, header)
 	fmt.Fprintln(w)
@@ -108,9 +108,14 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	}
 	fmt.Fprintln(w)
 
-	if len(st.Conflicts) == 0 {
+	switch {
+	case len(st.Conflicts) == 0 && len(st.Overlaps) > 0 && st.Daemon.LastCheck == nil:
+		// Agents share files but nothing has been test-merged yet:
+		// "none" would be a guess.
+		fmt.Fprintln(w, "Conflicts: not checked yet")
+	case len(st.Conflicts) == 0:
 		fmt.Fprintln(w, "Conflicts: none")
-	} else {
+	default:
 		fmt.Fprintf(w, "Conflicts (%d)\n", len(st.Conflicts))
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, cf := range st.Conflicts {

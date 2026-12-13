@@ -188,6 +188,26 @@ func realPath(t *testing.T, p string) string {
 // TestStatusOverSocket: two agents edit the same lines and a third
 // deletes the file; status over the socket shows all three agents, the
 // overlap and each typed conflict.
+// TestStatusCompleteWhenReady proves a status asked the moment the daemon
+// says it is ready (when `enodia up` returns) already has the conflicts
+// that existed when it started.
+func TestStatusCompleteWhenReady(t *testing.T) {
+	r := daemonRepo(t)
+	a, b := r.AddWorktree("agent-a", "feat/a"), r.AddWorktree("agent-b", "feat/b")
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
+	r.Write(b, "shared.go", lines12(map[int]string{4: "B"}))
+	d := startDaemon(t, r, testPaths(t), nil)
+
+	st, err := d.client().Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Ready || st.Daemon.LastCheck == nil || len(st.Conflicts) != 1 || st.Conflicts[0].File != "shared.go" {
+		t.Errorf("status right after ready: ready %v, last check %v, conflicts %+v; want the conflict on shared.go",
+			st.Ready, st.Daemon.LastCheck, st.Conflicts)
+	}
+}
+
 func TestStatusOverSocket(t *testing.T) {
 	gittest.Slow(t)
 	r := daemonRepo(t)
@@ -482,6 +502,9 @@ func TestSlowCheckDoesNotDelayStatus(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	d := startDaemon(t, r, testPaths(t), func(o *Options) {
+		// The first check never finishes on its own, so the daemon is
+		// only ready through its fallback timeout.
+		o.readyTimeout = 300 * time.Millisecond
 		o.wrapCheck = func(next watcher.CheckFunc) watcher.CheckFunc {
 			return func(ctx context.Context, pairs []overlap.Pair, sides map[string]merge.Side) []merge.PairResult {
 				once.Do(func() { close(started) })
@@ -497,6 +520,10 @@ func TestSlowCheckDoesNotDelayStatus(t *testing.T) {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the merge check never started")
+	}
+	// The daemon serves, but says it is not ready: conflicts are unknown.
+	if st, err := d.client().Status(); err != nil || st.Ready || st.Daemon.LastCheck != nil {
+		t.Fatalf("status during the stuck first check = ready %v, last check %v, %v; want not ready, no check", st.Ready, st.Daemon.LastCheck, err)
 	}
 
 	p := measureStatus(t, d.paths.Socket, 100)
@@ -520,7 +547,9 @@ func TestSlowCheckDoesNotDelayStatus(t *testing.T) {
 	}
 
 	close(release)
-	d.waitStatus(5*time.Second, "the conflict once the check finished", func(st Status) bool { return len(st.Conflicts) == 1 })
+	d.waitStatus(5*time.Second, "the conflict and ready once the check finished", func(st Status) bool {
+		return len(st.Conflicts) == 1 && st.Ready
+	})
 }
 
 func TestDefaultPaths(t *testing.T) {

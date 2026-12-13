@@ -66,14 +66,14 @@ type Ping struct {
 	Protocol int       `json:"protocol"`
 	Repo     string    `json:"repo"`
 	Started  time.Time `json:"started"`
-	Ready    bool      `json:"ready"` // every agent has had its first snapshot
+	Ready    bool      `json:"ready"` // first snapshots and their merge checks are done
 }
 
 // Status is the full picture, built from memory.
 type Status struct {
 	Repo      string           `json:"repo"`
 	Base      string           `json:"base"`
-	Ready     bool             `json:"ready"`
+	Ready     bool             `json:"ready"`     // first snapshots and their merge checks are done
 	Agents    []AgentStatus    `json:"agents"`    // sorted by name
 	Overlaps  []OverlapStatus  `json:"overlaps"`  // sorted by file
 	Conflicts []ConflictStatus `json:"conflicts"` // sorted by agents, then file

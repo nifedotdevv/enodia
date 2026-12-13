@@ -37,8 +37,9 @@ const (
 	// ResultChecked: a round of merge checks finished; Conflicts is
 	// up to date for the pairs it covered.
 	ResultChecked ResultKind = "checked"
-	// ResultReady: every agent found at start has had its first snapshot.
-	// Sent once.
+	// ResultReady: every agent found at start has had its first snapshot,
+	// and the merge checks those snapshots called for have finished, so
+	// its Conflicts are complete. Sent once.
 	ResultReady ResultKind = "ready"
 	// ResultError: a snapshot or check failed; the engine carries on.
 	ResultError ResultKind = "error"
@@ -419,6 +420,7 @@ type coordinator struct {
 	dirty      map[[2]string]bool // pairs waiting for a check
 	inflight   *checkJob          // the round being checked, if any
 	initial    map[string]bool    // agents from the first discovery still waiting for a first update
+	snapped    bool               // every agent from the first discovery has had its first update
 	ready      bool
 	baseCommit string
 
@@ -553,16 +555,29 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 }
 
 // settled records that an agent from the first discovery has had its first
-// update, and sends ResultReady once all of them have.
+// update.
 func (c *coordinator) settled(id string) {
-	if c.ready || c.initial == nil {
+	if c.snapped || c.initial == nil {
 		return
 	}
 	delete(c.initial, id)
 	if len(c.initial) == 0 {
-		c.ready = true
-		c.e.emit(c.result(ResultReady, Agent{}))
+		c.snapped = true
+		c.maybeReady()
 	}
+}
+
+// maybeReady sends ResultReady once, when every agent from the first
+// discovery has had its first update and no merge check is waiting or
+// running, so the conflicts it reports are complete. A reader that starts
+// work on Ready, such as `enodia up` returning, never sees conflicts
+// missing because their check had not finished yet.
+func (c *coordinator) maybeReady() {
+	if c.ready || !c.snapped || c.inflight != nil || len(c.dirty) > 0 {
+		return
+	}
+	c.ready = true
+	c.e.emit(c.result(ResultReady, Agent{}))
 }
 
 func (c *coordinator) remove(id string) {
@@ -752,6 +767,7 @@ func (c *coordinator) applyChecks(ctx context.Context, d checkDone) {
 		c.engineError(err)
 	}
 	c.kick()
+	c.maybeReady()
 }
 
 // refreshShared tells each agent's loop whether it shares files with

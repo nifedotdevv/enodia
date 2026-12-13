@@ -145,9 +145,23 @@ Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
 		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
 	}
 
+	// Agents share a file but no check has run: not "none".
+	out.Reset()
+	st.Conflicts, st.Daemon.LastCheck = nil, nil
+	printStatus(&out, st, now)
+	if !strings.Contains(out.String(), "\nConflicts: not checked yet\n") {
+		t.Errorf("overlaps with no check yet should say not checked yet:\n%s", out.String())
+	}
+	out.Reset()
+	st.Daemon.LastCheck = at(time.Second)
+	printStatus(&out, st, now)
+	if !strings.Contains(out.String(), "\nConflicts: none\n") {
+		t.Errorf("overlaps checked clean should say none:\n%s", out.String())
+	}
+
 	out.Reset()
 	printStatus(&out, daemon.Status{Repo: "/src/app", Base: "main", Daemon: daemon.DaemonStatus{PID: 1}}, now)
-	for _, s := range []string{"still taking first snapshots", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "no merge checks yet"} {
+	for _, s := range []string{"still taking first snapshots and merge checks", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "no merge checks yet"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("empty status should contain %q:\n%s", s, out.String())
 		}
@@ -205,18 +219,11 @@ func TestUpStatusDown(t *testing.T) {
 		t.Errorf("daemon process group %d, want its own (%d): not detached", pgid, pid)
 	}
 
-	// The conflict shows up, and --check reports it.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		c, out, _ = testCLI(r)
-		code := c.status([]string{"--check"})
-		if code == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("status --check never reported the conflict; last exit %d:\n%s", code, out)
-		}
-		time.Sleep(100 * time.Millisecond)
+	// Straight after up, with no waiting, status shows the conflict and
+	// --check reports it.
+	c, out, _ = testCLI(r)
+	if code := c.status([]string{"--check"}); code != 1 {
+		t.Fatalf("status --check straight after up: exit %d, want 1 (conflict):\n%s", code, out)
 	}
 	for _, s := range []string{"feat/a", "feat/b", "Overlaps (1)", "Conflicts (1)", "content  shared.go  feat/a x feat/b", "Daemon: pid"} {
 		if !strings.Contains(out.String(), s) {

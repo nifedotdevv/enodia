@@ -816,3 +816,48 @@ func TestEngineReady(t *testing.T) {
 		t.Errorf("ready came before every first snapshot: %s\n%s", ready, h.dump())
 	}
 }
+
+// TestEngineReadyWaitsForChecks proves Ready is not sent while the merge
+// checks the first snapshots called for are still running, and that it
+// carries their conflicts: a reader acting on Ready (as `enodia up` does)
+// must never see "no conflicts" just because a check had not finished.
+func TestEngineReadyWaitsForChecks(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	b := r.AddWorktree("agent-b", "feat/b")
+	r.Write(a, "shared.go", lines12(map[int]string{4: "A"}))
+	r.Write(b, "shared.go", lines12(map[int]string{4: "B"}))
+	release, started := make(chan struct{}), make(chan struct{}, 1)
+	h := newHarness(t, r, func(e *Engine) {
+		e.WrapCheck(func(next CheckFunc) CheckFunc {
+			return func(ctx context.Context, pairs []overlap.Pair, sides map[string]merge.Side) []merge.PairResult {
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				select { // checks hang until released
+				case <-release:
+				case <-ctx.Done():
+				}
+				return next(ctx, pairs, sides)
+			}
+		})
+	})
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatalf("the first merge check never started:\n%s", h.dump())
+	}
+	time.Sleep(300 * time.Millisecond) // time for a wrong Ready to arrive
+	for _, res := range h.resultsSince(0) {
+		if res.Kind == ResultReady {
+			t.Fatalf("ready was sent while the first merge check was still running:\n%s", h.dump())
+		}
+	}
+
+	close(release)
+	ready := h.waitFor(0, 4*time.Second, "ready after the check", func(res Result) bool { return res.Kind == ResultReady })
+	if len(ready.Conflicts) != 1 || fmt.Sprint(ready.Conflicts[0].Paths()) != "[shared.go]" {
+		t.Errorf("ready should carry the conflict on shared.go: %s\n%s", ready, h.dump())
+	}
+}

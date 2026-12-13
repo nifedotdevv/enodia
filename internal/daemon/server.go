@@ -26,7 +26,7 @@ const (
 	maxRequestBytes = 64 << 10         // longest request line
 	idleTimeout     = 30 * time.Second // a connection with no request for this long is closed
 	writeTimeout    = 5 * time.Second
-	readyTimeout    = 10 * time.Second // Options.Ready fires by then even if first snapshots are still running
+	readyTimeout    = 10 * time.Second // Options.Ready fires by then even if first snapshots or checks are still running
 )
 
 // Options configure a daemon.
@@ -40,9 +40,10 @@ type Options struct {
 	Results io.Writer
 	// Log gets the daemon's own messages; discarded if nil.
 	Log io.Writer
-	// Ready, if set, is called once the socket is serving and every agent
-	// has had its first snapshot, or readyTimeout after serving starts,
-	// whichever is first.
+	// Ready, if set, is called once the socket is serving, every agent has
+	// had its first snapshot and the merge checks those snapshots called
+	// for have finished, or readyTimeout after serving starts, whichever
+	// is first.
 	Ready func(Ping)
 
 	// For tests.

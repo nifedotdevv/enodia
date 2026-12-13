@@ -168,7 +168,7 @@ func (c *cli) upBackground() int {
 		return 0
 	case timedOut:
 		cmd.Process.Release()
-		fmt.Fprintf(c.stdout, "enodia: started for %s (pid %d); still taking first snapshots\n  log %s\n", repo.Root, pid, paths.Log)
+		fmt.Fprintf(c.stdout, "enodia: started for %s (pid %d); still taking first snapshots and merge checks\n  log %s\n", repo.Root, pid, paths.Log)
 		return 0
 	}
 	cmd.Wait() // it exited before it was ready
