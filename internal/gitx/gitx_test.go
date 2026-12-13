@@ -1,0 +1,177 @@
+package gitx
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCheckAllowed(t *testing.T) {
+	tempIndex := "GIT_INDEX_FILE=" + filepath.Join(os.TempDir(), "enodia-index-123")
+	tests := []struct {
+		name string
+		args []string
+		env  []string
+		ok   bool
+	}{
+		{"worktree list", []string{"worktree", "list", "--porcelain", "-z"}, nil, true},
+		{"rev-parse", []string{"rev-parse", "HEAD"}, nil, true},
+		{"merge-base", []string{"merge-base", "main", "HEAD"}, nil, true},
+		{"diff", []string{"diff", "--name-status", "-z", "a", "b"}, nil, true},
+		{"ls-files", []string{"ls-files", "-z"}, nil, true},
+		{"status", []string{"status", "--porcelain"}, nil, true},
+		{"write-tree", []string{"write-tree"}, nil, true},
+		{"merge-tree", []string{"merge-tree", "--write-tree", "a", "b"}, nil, true},
+		{"cat-file", []string{"cat-file", "-t", "HEAD"}, nil, true},
+		{"add with temp index", []string{"add", "-A"}, []string{tempIndex}, true},
+		{"read-tree with temp index", []string{"read-tree", "HEAD"}, []string{tempIndex}, true},
+
+		{"empty", nil, nil, false},
+		{"commit", []string{"commit", "-m", "x"}, nil, false},
+		{"push", []string{"push"}, nil, false},
+		{"checkout", []string{"checkout", "main"}, nil, false},
+		{"reset", []string{"reset", "--hard"}, nil, false},
+		{"update-ref", []string{"update-ref", "refs/heads/x", "HEAD"}, nil, false},
+		{"global option first", []string{"-c", "core.sshCommand=evil", "status"}, nil, false},
+		{"worktree add", []string{"worktree", "add", "x"}, nil, false},
+		{"worktree remove", []string{"worktree", "remove", "x"}, nil, false},
+		{"worktree alone", []string{"worktree"}, nil, false},
+		{"diff --output", []string{"diff", "--output", "f"}, nil, false},
+		{"diff --output=", []string{"diff", "--output=f"}, nil, false},
+		{"add without index", []string{"add", "-A"}, nil, false},
+		{"read-tree without index", []string{"read-tree", "HEAD"}, nil, false},
+		{"add empty index", []string{"add", "-A"}, []string{"GIT_INDEX_FILE="}, false},
+		{"add relative index", []string{"add", "-A"}, []string{"GIT_INDEX_FILE=index"}, false},
+		{"add real index", []string{"add", "-A"}, []string{"GIT_INDEX_FILE=/home/u/repo/.git/index"}, false},
+		{"add temp dir itself", []string{"add", "-A"}, []string{"GIT_INDEX_FILE=" + os.TempDir()}, false},
+		{"add escapes temp", []string{"add", "-A"}, []string{"GIT_INDEX_FILE=" + filepath.Join(os.TempDir(), "..", "index")}, false},
+		{"last value wins", []string{"add", "-A"}, []string{tempIndex, "GIT_INDEX_FILE=/repo/.git/index"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkAllowed(tt.args, tt.env)
+			if tt.ok && err != nil {
+				t.Fatalf("checkAllowed(%q) = %v, want allowed", tt.args, err)
+			}
+			if !tt.ok {
+				if err == nil {
+					t.Fatalf("checkAllowed(%q) allowed, want refused", tt.args)
+				}
+				if !errors.Is(err, ErrNotAllowed) {
+					t.Fatalf("error %v does not wrap ErrNotAllowed", err)
+				}
+			}
+		})
+	}
+}
+
+func TestRunRefusesWithoutRunningGit(t *testing.T) {
+	// A missing binary proves the refusal happens before exec.
+	g := &Git{Bin: "/nonexistent/git"}
+	_, err := g.Run(context.Background(), t.TempDir(), "commit", "-m", "x")
+	if !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("err = %v, want ErrNotAllowed", err)
+	}
+	var gerr *Error
+	if !errors.As(err, &gerr) || !strings.Contains(gerr.Error(), "git commit -m x") {
+		t.Fatalf("error should name the command: %v", err)
+	}
+}
+
+func TestBuildEnv(t *testing.T) {
+	inherited := []string{
+		"PATH=/bin",
+		"GIT_DIR=/other/.git",
+		"GIT_INDEX_FILE=/other/.git/index",
+		"GIT_WORK_TREE=/other",
+		"GIT_CONFIG_PARAMETERS='core.x=y'",
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=core.sshCommand",
+		"GIT_CONFIG_VALUE_0=evil",
+		"GIT_CONFIG_GLOBAL=/keep/me",
+	}
+	got := buildEnv(inherited, []string{"GIT_INDEX_FILE=/tmp/x", "LC_ALL=en_US"})
+	want := []string{
+		"PATH=/bin",
+		"GIT_CONFIG_GLOBAL=/keep/me",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+		"GIT_INDEX_FILE=/tmp/x",
+		"LC_ALL=en_US",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildEnv =\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestTimeout(t *testing.T) {
+	// A fake git that sleeps proves the timeout kills the call.
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "git")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nsleep 5\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := &Git{Bin: fake, Timeout: 100 * time.Millisecond}
+	start := time.Now()
+	_, err := g.Run(context.Background(), dir, "status")
+	if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") {
+		t.Fatalf("err = %v, want timeout", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("call took %s, want it killed near 100ms", d)
+	}
+}
+
+func TestParseVersion(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    Version
+		wantErr bool
+	}{
+		{"git version 2.38.0", Version{2, 38}, false},
+		{"git version 2.43.0\n", Version{2, 43}, false},
+		{"git version 2.38.1.windows.1", Version{2, 38}, false},
+		{"git version 2.37.0 (Apple Git-136)", Version{2, 37}, false},
+		{"git version 2.40", Version{2, 40}, false},
+		{"git version 2.45.0-rc1", Version{2, 45}, false},
+		{"git version 3.0.0", Version{3, 0}, false},
+		{"", Version{}, true},
+		{"not git", Version{}, true},
+		{"git version 2", Version{}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseVersion(tt.in)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseVersion(%q) err = %v, wantErr %v", tt.in, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("ParseVersion(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	tests := []struct {
+		v    Version
+		want bool
+	}{
+		{Version{2, 38}, true},
+		{Version{2, 37}, false},
+		{Version{2, 53}, true},
+		{Version{1, 99}, false},
+		{Version{3, 0}, true},
+	}
+	for _, tt := range tests {
+		if got := tt.v.AtLeast(MinVersion); got != tt.want {
+			t.Errorf("%v.AtLeast(%v) = %v, want %v", tt.v, MinVersion, got, tt.want)
+		}
+	}
+}

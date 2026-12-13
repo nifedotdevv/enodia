@@ -21,7 +21,9 @@ make lint             # go vet ./...
 | Path | Purpose |
 | --- | --- |
 | `cmd/enodia/` | CLI entry point (`init`, `up`, `status`, `claim`, `install`, `doctor`, `version`, `help`) |
-| `internal/watcher/` | Detects changes in each agent's worktree using file events, no polling |
+| `internal/gitx/` | The only place git runs: subcommand allowlist, timeouts, clean environment |
+| `internal/gittest/` | Test-only helpers that build throwaway repos with isolated git config |
+| `internal/watcher/` | Detects changes in each agent's worktree using file events, no polling; worktree discovery |
 | `internal/claims/` | Who owns what; append-only log under `refs/enodia/` |
 | `internal/merge/` | Background test merges via `git merge-tree --write-tree` |
 | `internal/daemon/` | Long-lived process; in-memory state; local Unix socket |

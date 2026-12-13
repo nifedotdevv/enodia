@@ -3,22 +3,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/nifedotdevv/enodia/internal/gitx"
 )
 
 const version = "0.0.1-dev"
-
-// Minimum git version: git merge-tree --write-tree needs 2.38.
-const (
-	minGitMajor = 2
-	minGitMinor = 38
-)
 
 const usage = `enodia: coordination layer for parallel AI coding agents
 
@@ -75,28 +69,23 @@ func notImplemented(cmd string, stderr io.Writer) int {
 
 // doctor checks the environment and prints one ✓/✗ line per check.
 func doctor(stdout io.Writer) int {
+	ctx := context.Background()
+	g := gitx.New()
 	ok := true
 
-	out, err := exec.Command("git", "--version").Output()
-	if err != nil {
-		fmt.Fprintf(stdout, "✗ git not found: %v\n", err)
+	v, err := g.Version(ctx)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stdout, "✗ could not run git: %v\n", err)
 		ok = false
-	} else {
-		raw := strings.TrimSpace(string(out))
-		major, minor, perr := parseGitVersion(raw)
-		switch {
-		case perr != nil:
-			fmt.Fprintf(stdout, "✗ could not read git version from %q: %v\n", raw, perr)
-			ok = false
-		case !gitVersionAtLeast(major, minor, minGitMajor, minGitMinor):
-			fmt.Fprintf(stdout, "✗ git %d.%d is too old; need %d.%d or newer\n", major, minor, minGitMajor, minGitMinor)
-			ok = false
-		default:
-			fmt.Fprintf(stdout, "✓ git %d.%d (need %d.%d+)\n", major, minor, minGitMajor, minGitMinor)
-		}
+	case !v.AtLeast(gitx.MinVersion):
+		fmt.Fprintf(stdout, "✗ git %s is too old; need %s or newer\n", v, gitx.MinVersion)
+		ok = false
+	default:
+		fmt.Fprintf(stdout, "✓ git %s (need %s+)\n", v, gitx.MinVersion)
 	}
 
-	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	top, err := g.Run(ctx, ".", "rev-parse", "--show-toplevel")
 	if err != nil {
 		fmt.Fprintln(stdout, "✗ current folder is not inside a git repository")
 		ok = false
@@ -108,30 +97,4 @@ func doctor(stdout io.Writer) int {
 		return 1
 	}
 	return 0
-}
-
-var gitVersionRe = regexp.MustCompile(`^git version (\d+)\.(\d+)`)
-
-// parseGitVersion extracts the major and minor version from the output of
-// `git --version`, e.g. "git version 2.38.1.windows.1" or
-// "git version 2.37.0 (Apple Git-136)".
-func parseGitVersion(s string) (major, minor int, err error) {
-	m := gitVersionRe.FindStringSubmatch(strings.TrimSpace(s))
-	if m == nil {
-		return 0, 0, fmt.Errorf("unrecognised git version string")
-	}
-	if major, err = strconv.Atoi(m[1]); err != nil {
-		return 0, 0, err
-	}
-	if minor, err = strconv.Atoi(m[2]); err != nil {
-		return 0, 0, err
-	}
-	return major, minor, nil
-}
-
-func gitVersionAtLeast(major, minor, wantMajor, wantMinor int) bool {
-	if major != wantMajor {
-		return major > wantMajor
-	}
-	return minor >= wantMinor
 }
