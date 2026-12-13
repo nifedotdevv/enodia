@@ -1,8 +1,12 @@
 name: CI
 
 on:
+  # Pushes to main, and pull requests (which run once, not twice, for a
+  # branch in this repository); workflow_dispatch allows a run by hand.
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
