@@ -2,7 +2,7 @@
 
 **Gate:** Enodia flags a conflict between two agents before any merge.
 
-**Status:** the automated gate passes. `make e2e` runs the real binary with scripted agents and flags every conflict before any merge, and Enodia itself never merges or commits. The hand-run demo with two real Claude Code sessions is still to do; its results go in [the last section](#real-agent-demo-results).
+**Status:** the gate passes. `make e2e` runs the real binary with scripted agents and flags every conflict before any merge, and Enodia itself never merges or commits. In the [gate demo](#real-agent-demo-results), two real Claude Code sessions, run headless, made colliding changes: Enodia flagged all five conflicting files 0.57 to 0.66 s after the edit that caused each, exactly the files `git merge-tree` reports, with no false alarms.
 
 ## What was built
 
@@ -24,7 +24,7 @@
 - **`make test-fast`** skips the 26 tests that wait in real time and takes about 2.5 s. The full `make test` takes about 45 s.
 - **`make e2e`** builds `bin/enodia`, starts its daemon on a throwaway repository and runs four scenarios: a conflict between two agents, a clean overlap, a commit on main that conflicts with an agent, and one agent's work landing on main while another conflicts with it. It stops the daemon and removes its temp folders on pass, failure and Ctrl-C.
 - **Each key safeguard was broken on purpose and a test failed.** This covered merge checks on the worker, dropping stale check results, re-checking after a base move, ignoring Enodia's own writes under `.git`, the base-move freeze, the base-change filter and its cache, the ready signal waiting for checks, and the wall-clock uptime.
-- **CI** (`.github/workflows/ci.yml`) runs vet, `make test` with `-race` and `make e2e` on ubuntu-latest, and `make test-fast` on macos-latest, with git config isolated. It has not run on GitHub yet.
+- **CI** (`.github/workflows/ci.yml`) runs vet, `make test` with `-race` and `make e2e` on ubuntu-latest, and `make test-fast` on macos-latest, with git config isolated and every test run fresh (`-count=1`). Both jobs pass on GitHub. The first macOS run failed one test that relied on Linux's large socket buffers; the test was fixed.
 
 ## Measured against the PRD budget
 
@@ -35,7 +35,7 @@ These are measured on this machine (Linux, Go 1.27, git 2.53), with 5 agents who
 | Idle CPU | About 0% | 0 CPU ticks over 60 s idle (0.000%) |
 | Memory for 5 agents | Under 50 MB | 12.2 MB after start and after a minute idle; 13.5 MB peak after a burst of 50 edits and 5 new folders that produced 100 conflicts |
 | Hook latency (p99) | Under 50 ms | No hooks yet. Their path, a status request over the socket, took 0.74 ms at p99 on a quiet machine and 5.7 ms today under a load average of 3.5 (200 requests, each a new connection) |
-| Change detected to warning ready | Under 2 s | Conflict between two agents, 0.58 to 0.67 s after the conflicting edit; clean overlap, 0.60 to 0.75 s; conflict with main, 0.93 to 1.03 s after the commit; B vs main after A's work lands, 0.88 to 0.97 s (ten `make e2e` runs). A plain edit shows in status after 0.55 to 0.6 s |
+| Change detected to warning ready | Under 2 s | Conflict between two agents, 0.58 to 0.67 s after the conflicting edit; clean overlap, 0.60 to 0.75 s; conflict with main, 0.93 to 1.03 s after the commit; B vs main after A's work lands, 0.88 to 0.97 s (ten `make e2e` runs). A plain edit shows in status after 0.55 to 0.6 s. With real agents in the gate demo: conflicts 0.57 to 0.66 s, overlaps 0.54 to 0.64 s, `vs main` 0.97 s after the merge |
 | Hook timeout before failing open | 200 ms | Phase 2 |
 
 More numbers:
@@ -48,12 +48,14 @@ More numbers:
 
 - **Tracked files inside ignored folders are not watched.** A file force-added inside an ignored folder (`build/keep.txt` under a `build/` rule) triggers no snapshot when edited. Its change shows up at the agent's next other edit.
 - **Conflicts can be briefly stale while worktrees are processed one at a time.** After an edit, an agent's overlaps and conflicts update only once its own snapshot (after 0.5 to 2 s of debounce) and the merge check have run. Each worktree is snapshotted separately, so after edits in two worktrees, status can for a moment pair one agent's new work with the other's previous work. When the base branch moves, status deliberately keeps the previous conflicts until every agent is re-checked (about 1 s, 10 s at most), so nothing goes missing in between.
-- **macOS is untested by hand.** Everything builds for macOS. Its quick tests pass on Linux with an emulated macOS temp folder (symlinked, of macOS's length), and CI runs them on macos-latest. The daemon, kqueue file watching and the end-to-end test have not run on a Mac. There, the peer user ID is not checked; the socket's 0600 mode and 0700 folder keep other users out.
+- **macOS is untested by hand.** Everything builds for macOS, and the quick tests pass on a real Mac in CI (macos-latest, arm64). The tests that wait in real time, kqueue file watching under load and the end-to-end test have not run on a Mac, and nobody has used Enodia there. On macOS the peer user ID is not checked; the socket's 0600 mode and 0700 folder keep other users out.
 - **Repositories using git's reftable backend** get no `HEAD` or base-branch events: a branch switch that changes no file, or a base move, is noticed at the agent's next edit.
 - **`enodia status --check` exits 0 if the first merge checks never finished.** This can only happen when `enodia up` returned through its 10 s fallback.
 - **Only textual conflicts.** Changes that merge cleanly but break the build or tests are not detected (Phase 3: speculative build and test).
 - **The daemon log is rotated only at `enodia up`**, once it is past 10 MB.
 - **Windows** builds, but the daemon does not run there.
+- **Harness files count as changes.** Claude Code's Bash sandbox creates empty placeholders (`.bashrc`, `.gitconfig`, `.claude/settings.json` and 20 more) in the working folder while a sandboxed command runs. Enodia reports them as new files in every agent, so they fill Overlaps; they never conflict and go away when the command ends.
+- **`head` in `status --json` goes stale after a commit.** It comes from the worktree list, which is re-read only when worktrees are added or removed. Conflict checks are not affected: each snapshot reads the worktree's `HEAD` itself.
 
 ## What Phase 2 needs
 
@@ -63,23 +65,29 @@ More numbers:
 - **In-context warnings:** one to three lines built from structured facts (agent, branch, file, conflict type, time), only about the file being edited, never repeated.
 - **Re-check a conflict just before warning an agent**, because a stored result can be up to one check cycle old (see the stale-conflict limitation).
 - **Protocol:** add `check_edit` and `claim` requests. Protocol version 1 already allows new request types without a version bump.
-- **Before starting:** the gate demo below, and a first run on a Mac.
+- **Ignore known harness files** such as the sandbox placeholders above, so they never reach Overlaps or an agent's warnings.
+- **Hooks must fail open under memory pressure.** During the gate demo, on a machine swapping hard, one `enodia status` call took over 2 s and hit the client's timeout. A hook has to give up at 200 ms, never wait.
+- **Before starting:** a first hand run on a Mac.
 
 ## Real-agent demo results
 
-> **PLACEHOLDER: fill in after running the [gate demo](phase-1-plan.md#gate-demo).**
+The [gate demo](phase-1-plan.md#gate-demo), run on 2026-12-13 with the checklist's sample project, task prompts and conflict timer. Instead of two interactive sessions, the two agents ran as headless Claude Code sessions (`claude -p`, Claude Code 2.1.346, Opus 5.5), started together, one per worktree. Each could edit files only in its own worktree and run only `go build` and `go test`, inside Claude Code's sandbox with no network. A permission check run beforehand confirmed that git, curl, writes outside the worktree and network connections were all refused. Both agents finished in about 190 s, and both changes build and pass their tests.
 
 | What | Result |
 | --- | --- |
-| Date, Claude Code version | |
-| First conflicting edit to detection (timer, first conflict line) | |
-| Slowest detection seen (timer) | |
-| Files Enodia flagged as conflicts | |
-| Files `git merge-tree` reports as conflicts | |
-| False alarms (flagged, but merge-tree merges them cleanly) | |
-| Missed conflicts (merge-tree conflicts Enodia never flagged) | |
-| Did `agent/ctx vs main` replace the pair conflict with no gap? | |
-| Daemon memory during the demo | |
-| Anything confusing in `enodia status` | |
+| Agents | `agent/rename` renamed `FormatPrice` to `FormatAmount` (5 edits); `agent/ctx` added a `ctx context.Context` parameter and threaded it through `Lines` and `Invoice` (7 edits). Neither committed or ran git |
+| First conflicting edit to detection | 0.59 s: `money.go`, both agents' first edit (the timer said 0.60 s) |
+| Slowest detection | 0.66 s (`main.go`). All five conflicts took 0.57 to 0.66 s after the edit that completed them; overlaps took 0.54 to 0.64 s |
+| Files Enodia flagged as conflicts | `cart.go`, `invoice.go`, `main.go`, `money.go`, `money_test.go`, all content conflicts between `agent/ctx` and `agent/rename` |
+| Files `git merge-tree` reports as conflicts | The same five, all `CONFLICT (content)`, after both agents' work was committed |
+| False alarms | None. No conflict ever disappeared and came back while the agents worked |
+| Missed conflicts | None |
+| Did `agent/ctx vs main` replace the pair conflict with no gap? | Yes. After `git merge --ff-only agent/rename`, the five conflicts became `agent/ctx vs main` 0.97 s later. In 6,435 status reads (one every 50 to 80 ms, none failed) and in the daemon log, there was no moment without conflicts |
+| Daemon memory during the demo | 13.5 to 13.8 MB |
+| Anything confusing in `enodia status` | Claude Code's sandbox placeholders: while the agents' `go build && go test` ran, 23 empty files such as `.bashrc` and `.claude/settings.json` showed up in both agents and filled Overlaps (28 instead of 5) for about 2.5 minutes. They never conflicted (see Known limitations) |
 
 Notes:
+
+- **The timer once printed `no conflicts` for 2 s, at 20:34:54. Enodia did not report that.** A separate recorder polling `enodia status --json` every 50 ms saw all five conflicts the whole time. The checklist's timer then counted a failed `enodia status` call as "no conflicts"; it now prints `status failed` instead. The call most likely failed because the machine was short of memory: 7.3 GB of RAM with 1.7 GB in swap, while running two agent sessions, two first-time Go builds and a browser. Read four minutes after the agents finished, the kernel's pressure counters still showed tasks fully stalled on I/O for 15% of the previous five minutes. The same pressure made each agent's first `go build && go test` take over two minutes, and one Enodia snapshot (`git add -A` on a temp index) hit its 30 s timeout. Enodia showed that agent's error, kept the last results and recovered 11 s later.
+- **Both agents tried one shell command first** (`ls && sed -i ...`, `ls && find ... | xargs cat`), which the command filter blocked; both then used the file tools.
+- **Everything is kept in `~/enodia-gate`:** the sample repository with both branches committed and `agent/rename` merged into `main`, the agents' full transcripts, every status change, the timer output, the daemon log, the analysis and the harness scripts (`logs/` and `harness/`).
