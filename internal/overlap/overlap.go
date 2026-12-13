@@ -106,3 +106,47 @@ func (ix *Index) Overlaps() []Overlap {
 	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
 	return out
 }
+
+// Pair is two agents that share at least one file.
+type Pair struct {
+	A, B  string   // agent IDs, A < B
+	Files []string // the shared files, sorted
+}
+
+// Pairs lists every pair of agents that share a file, sorted by A then B.
+// Agents that share nothing never appear, so callers can limit expensive
+// work, such as merge checks, to these pairs.
+func (ix *Index) Pairs() []Pair {
+	shared := map[[2]string][]string{}
+	ix.mu.RLock()
+	for f, set := range ix.byFile {
+		if len(set) < 2 {
+			continue
+		}
+		agents := make([]string, 0, len(set))
+		for a := range set {
+			agents = append(agents, a)
+		}
+		sort.Strings(agents)
+		for i := range agents {
+			for j := i + 1; j < len(agents); j++ {
+				k := [2]string{agents[i], agents[j]}
+				shared[k] = append(shared[k], f)
+			}
+		}
+	}
+	ix.mu.RUnlock()
+
+	out := make([]Pair, 0, len(shared))
+	for k, files := range shared {
+		sort.Strings(files)
+		out = append(out, Pair{A: k[0], B: k[1], Files: files})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].A != out[j].A {
+			return out[i].A < out[j].A
+		}
+		return out[i].B < out[j].B
+	})
+	return out
+}

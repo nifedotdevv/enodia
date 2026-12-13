@@ -1,10 +1,11 @@
 // Package gitx is the only place Enodia runs git.
 //
-// Every call goes through an allowlist of read-only subcommands, so the
-// daemon cannot edit files, switch branches, commit or push. The only
-// commands that write anything are add and read-tree, and they run only
-// against a temporary index named by GIT_INDEX_FILE, never the repository's
-// real index. Each call has a timeout, never prompts, and runs with an
+// Every call goes through an allowlist of subcommands, so the daemon cannot
+// edit files, switch branches, move refs, commit to a branch or push. add
+// and read-tree run only against a temporary index named by
+// GIT_INDEX_FILE, never the repository's real index; commit-tree runs only
+// with --no-gpg-sign, so it never asks for a signing key. Beyond that temp
+// index, the only writes are git objects. Each call has a timeout, never prompts, and runs with an
 // environment cleaned of variables that would point git at another
 // repository.
 package gitx
@@ -41,17 +42,18 @@ func New() *Git { return &Git{} }
 // allowed lists the subcommands gitx may run. A true value means the
 // subcommand writes to an index and needs a temporary GIT_INDEX_FILE.
 var allowed = map[string]bool{
-	"worktree":   false, // "worktree list" only; checked below
-	"rev-parse":  false,
-	"merge-base": false,
-	"diff":       false,
-	"ls-files":   false,
-	"status":     false,
-	"read-tree":  true,
-	"add":        true,
-	"write-tree": false,
-	"merge-tree": false,
-	"cat-file":   false,
+	"worktree":    false, // "worktree list" only; checked below
+	"rev-parse":   false,
+	"merge-base":  false,
+	"diff":        false,
+	"ls-files":    false,
+	"status":      false,
+	"read-tree":   true,
+	"add":         true,
+	"write-tree":  false,
+	"merge-tree":  false,
+	"cat-file":    false,
+	"commit-tree": false, // only with --no-gpg-sign; checked below
 }
 
 // strippedEnv lists inherited variables that would point git at a different
@@ -74,10 +76,11 @@ var strippedEnv = []string{
 
 // Error is returned when git fails or a command is refused.
 type Error struct {
-	Dir    string
-	Args   []string
-	Stderr string
-	Err    error
+	Dir      string
+	Args     []string
+	Stderr   string
+	ExitCode int // git's exit status; -1 if git did not run or did not exit normally
+	Err      error
 }
 
 func (e *Error) Error() string {
@@ -108,7 +111,10 @@ type Opts struct {
 	Timeout time.Duration
 }
 
-// Run runs `git -C dir args...` and returns its stdout.
+// Run runs `git -C dir args...` and returns its stdout. When git exits
+// non-zero, the error is an *Error carrying the exit code and stdout is
+// still returned, for commands such as merge-tree that report results
+// through the exit code.
 func (g *Git) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	return g.RunWith(ctx, dir, Opts{}, args...)
 }
@@ -117,7 +123,7 @@ func (g *Git) Run(ctx context.Context, dir string, args ...string) ([]byte, erro
 func (g *Git) RunWith(ctx context.Context, dir string, opts Opts, args ...string) ([]byte, error) {
 	callEnv := append(append([]string{}, g.Env...), opts.Env...)
 	if err := checkAllowed(args, callEnv); err != nil {
-		return nil, &Error{Dir: dir, Args: args, Err: err}
+		return nil, &Error{Dir: dir, Args: args, ExitCode: -1, Err: err}
 	}
 	return g.exec(ctx, dir, callEnv, opts.Timeout, append([]string{"-C", dir}, args...))
 }
@@ -158,12 +164,16 @@ func (g *Git) exec(ctx context.Context, dir string, env []string, timeout time.D
 		shown = shown[2:]
 	}
 	if err := cmd.Run(); err != nil {
+		code := -1
+		var exitErr *exec.ExitError
 		if ctxErr := ctx.Err(); errors.Is(ctxErr, context.DeadlineExceeded) {
 			err = fmt.Errorf("timed out after %s", timeout)
 		} else if ctxErr != nil {
 			err = ctxErr
+		} else if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
 		}
-		return nil, &Error{Dir: dir, Args: shown, Stderr: stderr.String(), Err: err}
+		return stdout.Bytes(), &Error{Dir: dir, Args: shown, Stderr: stderr.String(), ExitCode: code, Err: err}
 	}
 	return stdout.Bytes(), nil
 }
@@ -225,10 +235,22 @@ func checkAllowed(args, env []string) error {
 	if sub == "worktree" && (len(args) < 2 || args[1] != "list") {
 		return fmt.Errorf("%w: only \"worktree list\" is allowed", ErrNotAllowed)
 	}
+	noSign := false
 	for _, a := range args[1:] {
 		if a == "--output" || strings.HasPrefix(a, "--output=") {
 			return fmt.Errorf("%w: --output writes a file", ErrNotAllowed)
 		}
+		if sub == "commit-tree" {
+			if a == "--no-gpg-sign" {
+				noSign = true
+			}
+			if strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "--gpg-sign") {
+				return fmt.Errorf("%w: commit-tree must not sign", ErrNotAllowed)
+			}
+		}
+	}
+	if sub == "commit-tree" && !noSign {
+		return fmt.Errorf("%w: commit-tree needs --no-gpg-sign", ErrNotAllowed)
 	}
 	if needsTempIndex {
 		if err := checkTempIndex(env); err != nil {

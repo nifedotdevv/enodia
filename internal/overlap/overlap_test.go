@@ -107,6 +107,32 @@ func TestOverlaps(t *testing.T) {
 	}
 }
 
+func TestPairs(t *testing.T) {
+	ix := New()
+	if got := ix.Pairs(); len(got) != 0 {
+		t.Fatalf("empty index Pairs() = %v", got)
+	}
+	ix.Update("c", []string{"shared.go", "c-only.go"})
+	ix.Update("a", []string{"shared.go", "ab.go", "a-only.go"})
+	ix.Update("b", []string{"ab.go", "shared.go"})
+	ix.Update("d", []string{"d-only.go"}) // shares nothing: never paired
+
+	want := []Pair{
+		{A: "a", B: "b", Files: []string{"ab.go", "shared.go"}},
+		{A: "a", B: "c", Files: []string{"shared.go"}},
+		{A: "b", B: "c", Files: []string{"shared.go"}},
+	}
+	if got := ix.Pairs(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Pairs() =\n%v\nwant\n%v", got, want)
+	}
+
+	ix.Remove("c")
+	want = []Pair{{A: "a", B: "b", Files: []string{"ab.go", "shared.go"}}}
+	if got := ix.Pairs(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after Remove(c): Pairs() = %v, want %v", got, want)
+	}
+}
+
 func TestRemoveLastAgentFreesEverything(t *testing.T) {
 	ix := New()
 	ix.Update("a", []string{"x", "y"})
@@ -181,6 +207,12 @@ func TestConcurrentUse(t *testing.T) {
 				case <-stop:
 					return
 				default:
+				}
+				for _, p := range ix.Pairs() {
+					if p.A >= p.B || len(p.Files) == 0 {
+						t.Errorf("bad pair mid-run: %v", p)
+						return
+					}
 				}
 				for _, o := range ix.Overlaps() {
 					if len(o.Agents) < 2 || !sort.StringsAreSorted(o.Agents) {

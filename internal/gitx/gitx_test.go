@@ -30,6 +30,7 @@ func TestCheckAllowed(t *testing.T) {
 		{"cat-file", []string{"cat-file", "-t", "HEAD"}, nil, true},
 		{"add with temp index", []string{"add", "-A"}, []string{tempIndex}, true},
 		{"read-tree with temp index", []string{"read-tree", "HEAD"}, []string{tempIndex}, true},
+		{"commit-tree without signing", []string{"commit-tree", "abc", "-p", "def", "--no-gpg-sign", "-m", "x"}, nil, true},
 
 		{"empty", nil, nil, false},
 		{"commit", []string{"commit", "-m", "x"}, nil, false},
@@ -44,6 +45,11 @@ func TestCheckAllowed(t *testing.T) {
 		{"diff --output", []string{"diff", "--output", "f"}, nil, false},
 		{"diff --output=", []string{"diff", "--output=f"}, nil, false},
 		{"add without index", []string{"add", "-A"}, nil, false},
+		{"commit-tree without --no-gpg-sign", []string{"commit-tree", "abc", "-m", "x"}, nil, false},
+		{"commit-tree -S", []string{"commit-tree", "abc", "--no-gpg-sign", "-S", "-m", "x"}, nil, false},
+		{"commit-tree -Skey", []string{"commit-tree", "abc", "--no-gpg-sign", "-Skey", "-m", "x"}, nil, false},
+		{"commit-tree --gpg-sign", []string{"commit-tree", "abc", "--no-gpg-sign", "--gpg-sign", "-m", "x"}, nil, false},
+		{"commit-tree --gpg-sign=key", []string{"commit-tree", "abc", "--gpg-sign=key", "--no-gpg-sign", "-m", "x"}, nil, false},
 		{"read-tree without index", []string{"read-tree", "HEAD"}, nil, false},
 		{"add empty index", []string{"add", "-A"}, []string{"GIT_INDEX_FILE="}, false},
 		{"add relative index", []string{"add", "-A"}, []string{"GIT_INDEX_FILE=index"}, false},
@@ -143,6 +149,28 @@ func TestTimeout(t *testing.T) {
 			t.Fatalf("err = %v, want the longer per-call timeout to apply", err)
 		}
 	})
+}
+
+func TestExitCodeAndStdoutOnFailure(t *testing.T) {
+	// merge-tree reports conflicts with exit code 1 and output on stdout.
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "git")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf 'result'\necho 'why' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := (&Git{Bin: fake}).Run(context.Background(), dir, "merge-tree", "--write-tree", "a", "b")
+	var gerr *Error
+	if !errors.As(err, &gerr) {
+		t.Fatalf("err = %v, want *Error", err)
+	}
+	if gerr.ExitCode != 1 || string(out) != "result" || strings.TrimSpace(gerr.Stderr) != "why" {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 1, result, why", gerr.ExitCode, out, gerr.Stderr)
+	}
+
+	_, err = (&Git{Bin: fake}).Run(context.Background(), dir, "push")
+	if !errors.As(err, &gerr) || gerr.ExitCode != -1 {
+		t.Fatalf("refused command: err = %v, want ExitCode -1", err)
+	}
 }
 
 func TestParseVersion(t *testing.T) {
