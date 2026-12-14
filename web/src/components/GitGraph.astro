@@ -1,0 +1,218 @@
+---
+// The hero's git graph: lanes like `git log --graph` bent into an arc,
+// agents travelling along them. The markup is the still frame (the
+// conflict, flagged) used with reduced motion and without JS; the hero
+// script animates it with transforms and opacity only.
+import { VIEW, C, LANES, BEND, FORKS, STILL, arc, fork, commits, pt } from '../lib/graph';
+
+const END = 95;
+const laneStart: Record<keyof typeof LANES, number> = {
+  main: -8,
+  docs: -8,
+  theme: -8,
+  rename: FORKS.rename![1],
+  ctx: FORKS.ctx![1],
+};
+const dotStart: Record<keyof typeof LANES, number> = {
+  main: 4,
+  docs: 6,
+  theme: 9,
+  rename: 21,
+  ctx: 30,
+};
+
+const lanes = (Object.keys(LANES) as (keyof typeof LANES)[]).map((name) => ({
+  name,
+  r: LANES[name],
+  d: arc(LANES[name], laneStart[name], END),
+  dots: commits(dotStart[name]).map((a) => pt(LANES[name], a)),
+}));
+
+// Every commit dot in one path: one element instead of dozens.
+const dots = lanes
+  .flatMap((l) => l.dots)
+  .map(([x, y]) => `M${(x - 3).toFixed(1)} ${y.toFixed(1)}a3 3 0 1 0 6 0a3 3 0 1 0-6 0`)
+  .join('');
+
+const forks = (Object.entries(FORKS) as [keyof typeof LANES, [number, number]][]).map(([name, [a1, a2]]) => ({
+  name,
+  d: fork(LANES[name], a1, a2),
+}));
+
+// Positions at angle 0 (due west of the centre); groups rotate from there.
+const base = (r: number) => ({ x: C.x - r, y: C.y });
+const trail = (r: number, to = 0) => arc(r, -11, to);
+
+// The pair (ctx and rename) bends towards each other: each node leaves its
+// lane by BEND along the radius, and a connector curves out to it.
+function bendPath(r: number, dir: 1 | -1) {
+  const [x0, y0] = pt(r, -3.5);
+  const b = base(r);
+  const x1 = b.x + dir * BEND;
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)}C${x0.toFixed(1)} ${(y0 - 12).toFixed(1)} ${x1} ${b.y + 12} ${x1} ${b.y}`;
+}
+
+const ctx = base(LANES.ctx);
+const ren = base(LANES.rename);
+// ctx moves outwards (towards rename): -x in the unrotated frame.
+const pair = [
+  { name: 'ctx', r: LANES.ctx, b: ctx, dir: -1 as const, lx: 10, ly: 16, anchor: 'start' },
+  { name: 'rename', r: LANES.rename, b: ren, dir: 1 as const, lx: -10, ly: -9, anchor: 'end' },
+];
+
+const solo = [
+  { name: 'theme', r: LANES.theme, angle: STILL.theme, lx: -10, ly: -9, anchor: 'end' },
+  { name: 'docs', r: LANES.docs, angle: STILL.docs, lx: -10, ly: -9, anchor: 'end' },
+];
+
+const rot = (a: number) => `rotate(${a.toFixed(2)} ${C.x} ${C.y})`;
+const [mainX, mainY] = pt(LANES.main, 7.5);
+---
+
+<!-- Two stacked drawings: the lanes never change, so only the small live
+     layer on top repaints while the agents move. -->
+<div class="graph" aria-hidden="true">
+<svg class="layer" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMaxYMax slice" focusable="false">
+  <g class="lanes">
+    {lanes.map((l) => <path class:list={['lane', { 'lane-main': l.name === 'main' }]} d={l.d} />)}
+    {forks.map((f) => <path class="lane" d={f.d} />)}
+  </g>
+  <path class="dots" d={dots} />
+  <text class="lane-name" x={(mainX + 14).toFixed(1)} y={(mainY + 4).toFixed(1)}>main</text>
+</svg>
+<svg class="layer live" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMaxYMax slice" focusable="false">
+  {
+    solo.map((s) => {
+      const b = base(s.r);
+      return (
+        <g class="agent" data-agent={s.name} transform={rot(s.angle)}>
+          <path class="trail" d={trail(s.r)} />
+          <circle class="node" cx={b.x} cy={b.y} r="6" />
+          <g data-label data-cx={b.x} data-cy={b.y} transform={`rotate(${(-s.angle).toFixed(2)} ${b.x} ${b.y})`}>
+            <text class="agent-name" x={b.x + s.lx} y={b.y + s.ly} text-anchor={s.anchor}>
+              {s.name}
+            </text>
+          </g>
+        </g>
+      );
+    })
+  }
+
+  <g class="agent" data-agent="pair" transform={rot(STILL.pair)}>
+    {pair.map((p) => <path class="trail" d={trail(p.r, -3.5)} />)}
+    {
+      pair.map((p) => (
+        <path
+          class="trail bend"
+          data-bend
+          data-bx={p.b.x}
+          d={bendPath(p.r, p.dir)}
+          transform={`translate(${p.b.x} 0) scale(${STILL.bend} 1) translate(${-p.b.x} 0)`}
+        />
+      ))
+    }
+    <line class="tick" x1={ctx.x - BEND} y1={ctx.y} x2={ren.x + BEND} y2={ren.y} />
+    {
+      pair.map((p) => (
+        <g data-shift data-dir={p.dir} transform={`translate(${p.dir * BEND * STILL.bend} 0)`}>
+          <circle class="halo" cx={p.b.x} cy={p.b.y} r="11" />
+          <circle class="node" cx={p.b.x} cy={p.b.y} r="6" />
+          <g data-label data-cx={p.b.x} data-cy={p.b.y} transform={`rotate(${(-STILL.pair).toFixed(2)} ${p.b.x} ${p.b.y})`}>
+            <text class="agent-name" x={p.b.x + p.lx} y={p.b.y + p.ly} text-anchor={p.anchor}>
+              {p.name}
+            </text>
+          </g>
+        </g>
+      ))
+    }
+  </g>
+</svg>
+</div>
+
+<style>
+  .graph {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .layer {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .live {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+  }
+  .lane {
+    fill: none;
+    stroke: rgb(26 34 56 / 0.2);
+    stroke-width: 1.5;
+  }
+  .lane-main {
+    stroke: rgb(26 34 56 / 0.42);
+    stroke-width: 2;
+  }
+  .dots {
+    fill: var(--paper);
+    stroke: rgb(26 34 56 / 0.38);
+    stroke-width: 1.5;
+  }
+  .lane-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    fill: var(--ink-muted);
+  }
+  .trail {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+  .node {
+    fill: var(--ink);
+    stroke: var(--paper);
+    stroke-width: 3;
+    paint-order: stroke;
+  }
+  .agent-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--ink);
+    paint-order: stroke;
+    stroke: var(--paper);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+  }
+  .halo {
+    fill: none;
+    stroke: var(--amber);
+    stroke-width: 2.5;
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out);
+  }
+  /* Below 640 px the graph is drawn at about 0.6x: keep its text readable. */
+  @media (max-width: 639px) {
+    .agent-name,
+    .lane-name {
+      font-size: 19px;
+    }
+    .agent-name {
+      stroke-width: 7px;
+    }
+  }
+  .tick {
+    stroke: var(--amber);
+    stroke-width: 5;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out);
+  }
+  :global([data-state='conflict']) .tick,
+  :global([data-state='conflict']) .halo {
+    opacity: 1;
+  }
+</style>

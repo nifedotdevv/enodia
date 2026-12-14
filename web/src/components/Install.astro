@@ -1,0 +1,259 @@
+---
+// Install: four steps, every command one that works today. The OS tabs
+// change step 1 only. Homebrew is not published yet, so macOS and Linux
+// use Go until it is.
+import CodeBlock from './CodeBlock.astro';
+import { INSTALL_CMD, REPO } from '../data/site';
+
+const tabs = [
+  {
+    id: 'macos',
+    name: 'macOS',
+    lines: [INSTALL_CMD],
+    note: 'Needs Go 1.24 or newer (<code>brew install go</code>) and git 2.38 or newer. Homebrew for Enodia itself is coming soon.',
+  },
+  {
+    id: 'linux',
+    name: 'Linux',
+    lines: [INSTALL_CMD],
+    note: 'Needs Go 1.24 or newer and git 2.38 or newer; distribution packages of Go are often older. Homebrew is coming soon.',
+  },
+  {
+    id: 'source',
+    name: 'From source',
+    lines: [`git clone ${REPO}.git`, 'cd enodia && make build'],
+    note: 'Builds <code>bin/enodia</code>. Needs Go 1.24 or newer, make and git 2.38 or newer.',
+  },
+];
+
+const steps = [
+  {
+    title: 'Check your machine',
+    body: 'Confirms git 2.38 or newer and that you are inside a git repository.',
+    lines: ['cd your-repo', 'enodia doctor'],
+  },
+  {
+    title: 'Give each agent a worktree, then start Enodia',
+    body: 'Start each agent in its own worktree. Enodia runs in the background and watches them all.',
+    lines: ['git worktree add -b agent/a ../your-repo-a', 'git worktree add -b agent/b ../your-repo-b', 'enodia up'],
+  },
+  {
+    title: 'See what your agents are doing',
+    body: 'Lists each agent’s changes, the files they share and any real conflicts. In scripts, <code>--check</code> exits 1 on a conflict.',
+    lines: ['enodia status'],
+  },
+];
+---
+
+<section class="install defer" id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <p class="label">Install</p>
+    <h2 class="h2" id="install-title">Running in under five minutes.</h2>
+
+    <ol class="steps" role="list">
+      <li class="step">
+        <span class="n" aria-hidden="true">01</span>
+        <div class="desc">
+          <h3>Install</h3>
+          <p>One binary with no runtime. Until Homebrew is ready, Go builds it for you.</p>
+          <div class="tablist" role="tablist" aria-label="Your system">
+            {
+              tabs.map((t, i) => (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`tab-${t.id}`}
+                  aria-controls={`panel-${t.id}`}
+                  aria-selected={i === 0 ? 'true' : 'false'}
+                  tabindex={i === 0 ? 0 : -1}
+                >
+                  {t.name}
+                </button>
+              ))
+            }
+          </div>
+        </div>
+        <div class="panels">
+          {
+            tabs.map((t, i) => (
+              <div class="panel" role="tabpanel" id={`panel-${t.id}`} aria-labelledby={`tab-${t.id}`} hidden={i !== 0}>
+                <p class="panel-name">{t.name}</p>
+                <CodeBlock lines={t.lines} label={`Install on ${t.name}`} />
+                <p class="note" set:html={t.note} />
+              </div>
+            ))
+          }
+        </div>
+      </li>
+      {
+        steps.map((s, i) => (
+          <li class="step">
+            <span class="n" aria-hidden="true">
+              {String(i + 2).padStart(2, '0')}
+            </span>
+            <div class="desc">
+              <h3>{s.title}</h3>
+              <p set:html={s.body} />
+            </div>
+            <div class="panels">
+              <CodeBlock lines={s.lines} label={s.title} />
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+
+    <div class="after">
+      <p class="done">
+        <strong>That’s it.</strong> Keep working as usual. Run <code>enodia status</code> any time to see what your agents are
+        doing, and <code>enodia down</code> to stop.
+      </p>
+      <p class="next">
+        <span class="tag">Phase 2</span> <code>enodia install claude-code</code> will add hooks, so the warning lands in the
+        agent’s own context before the edit.
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .h2 {
+    margin-top: 20px;
+  }
+  .steps {
+    margin-top: 56px;
+    border-top: 1px solid var(--rule);
+  }
+  .step {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas: 'n desc' 'n code';
+    column-gap: 8px;
+    row-gap: 16px;
+    padding-block: 28px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .n {
+    grid-area: n;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 28px;
+    color: var(--ink-muted);
+  }
+  .desc {
+    grid-area: desc;
+  }
+  .panels {
+    grid-area: code;
+    min-width: 0;
+  }
+  h3 {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .desc p {
+    margin-top: 6px;
+    color: var(--ink-muted);
+    max-width: 30em;
+  }
+
+  /* Tabs */
+  .tablist {
+    display: none;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 4px;
+    border-radius: var(--r-pill);
+    background: var(--tint);
+  }
+  [role='tab'] {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    font-size: 14px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  @media (max-width: 479px) {
+    .tablist {
+      gap: 2px;
+    }
+    [role='tab'] {
+      padding: 0 10px;
+      font-size: 13px;
+    }
+  }
+  [role='tab']:hover {
+    color: var(--ink);
+  }
+  [role='tab'][aria-selected='true'] {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgb(26 34 56 / 0.12);
+  }
+  :global(.js) .tablist {
+    display: inline-flex;
+  }
+  .panel + .panel {
+    margin-top: 20px;
+  }
+  /* Without JS there are no tabs, so every panel shows. */
+  :global(html:not(.js)) .panel[hidden] {
+    display: block;
+  }
+  /* The panel's own name only shows without JS, when every panel is listed. */
+  .panel-name {
+    margin-bottom: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  :global(.js) .panel-name {
+    display: none;
+  }
+  :global(.js) .panel + .panel {
+    margin-top: 0;
+  }
+  .note {
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--ink-muted);
+  }
+
+  .after {
+    display: grid;
+    gap: 16px;
+    margin-top: 40px;
+  }
+  .done {
+    padding: 18px 20px;
+    border-radius: var(--r-card);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+  }
+  .next {
+    font-size: 15px;
+    color: var(--ink-muted);
+  }
+
+  @media (min-width: 900px) {
+    .step {
+      grid-template-columns: 56px minmax(0, 5fr) minmax(0, 7fr);
+      grid-template-areas: 'n desc code';
+      column-gap: 24px;
+    }
+    .after {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      align-items: center;
+      gap: 32px;
+    }
+  }
+</style>

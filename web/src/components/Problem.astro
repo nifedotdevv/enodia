@@ -1,0 +1,119 @@
+---
+// The problem, made concrete: each item leads with what git (or nothing)
+// tells you, too late.
+const items = [
+  {
+    cmd: 'git merge agent/ctx',
+    out: 'CONFLICT (content): Merge conflict in money.go',
+    title: 'Merge-time surprises',
+    body: 'One agent renames a function while another adds a parameter to it, each in its own worktree. Both pass their tests. Whoever merges second inherits a conflict neither agent could see.',
+  },
+  {
+    cmd: 'git merge agent/theme',
+    out: 'CONFLICT (add/add): Merge conflict in components/ui/Button.tsx',
+    title: 'Duplicate work',
+    body: 'Two agents each write a Button component, because neither knows the other started one. You keep one and throw away the other agent’s hour.',
+  },
+  {
+    cmd: 'git status --short',
+    out: ' M money.go',
+    quiet: true,
+    title: 'Overwritten files',
+    body: 'Subagents that share one folder write over each other’s files. Git sees one modified file and no conflict: the last write wins.',
+    note: 'Enodia covers agents in separate worktrees today; shared folders are planned for Phase 3.',
+  },
+];
+---
+
+<section class="problem defer" id="problem" aria-labelledby="problem-title">
+  <div class="wrap">
+    <p class="label">The problem</p>
+    <h2 class="h2" id="problem-title">Parallel agents don’t know about each other. Git tells you at merge time.</h2>
+    <ul class="items" role="list">
+      {
+        items.map((it) => (
+          <li>
+            <p class:list={['out', { quiet: it.quiet }]}>
+              <span class="cmd">$ {it.cmd}</span>
+              <br />
+              <span class="res">{it.out}</span>
+            </p>
+            <h3>{it.title}</h3>
+            <p class="body">{it.body}</p>
+            {it.note && <p class="note">{it.note}</p>}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .h2 {
+    margin-top: 20px;
+    max-width: 21em;
+  }
+  .items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    margin-top: 56px;
+  }
+  li {
+    min-width: 0;
+  }
+  .out {
+    padding: 12px 14px;
+    border-radius: var(--r-code);
+    background: var(--tint);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 20px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .out .cmd {
+    color: var(--ink-muted);
+  }
+  .res {
+    white-space: pre-wrap;
+  }
+  .quiet {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+  h3 {
+    margin-top: 20px;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .body {
+    margin-top: 8px;
+    color: var(--ink-muted);
+  }
+  .note {
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+  @media (min-width: 900px) {
+    .items {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0;
+    }
+    li {
+      padding-inline: 28px;
+      border-left: 1px solid var(--rule);
+    }
+    li:first-child {
+      padding-left: 0;
+      border-left: 0;
+    }
+    li:last-child {
+      padding-right: 0;
+    }
+  }
+</style>

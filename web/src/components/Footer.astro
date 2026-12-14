@@ -1,0 +1,90 @@
+---
+import CopyCommand from './CopyCommand.astro';
+import Mark from './Mark.astro';
+import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
+---
+
+<footer class="foot on-navy defer">
+  <div class="wrap">
+    <p class="big">Let your agents work like a team.</p>
+    <div class="cta">
+      <div class="cmd-slot"><CopyCommand cmd={INSTALL_CMD} tone="navy" /></div>
+      <a class="btn btn-secondary" href={REPO}>GitHub</a>
+    </div>
+    <div class="row">
+      <span class="brand"><Mark size={18} /> enodia</span>
+      <ul role="list">
+        <li><a href={DOCS}>Docs</a></li>
+        <li><a href={REPO}>GitHub</a></li>
+        <li><a href={LICENSE_URL}>Licence (Apache 2.0)</a></li>
+        <li><span>© 2026 Enodia</span></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .foot {
+    padding-top: var(--section);
+    padding-bottom: 40px;
+  }
+  .big {
+    max-width: 14em;
+    font-size: clamp(34px, 5.6vw, 56px);
+    line-height: 1.06;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 40px;
+  }
+  .cmd-slot {
+    flex: 1 1 520px;
+    max-width: 640px;
+    min-width: 0;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 96px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule-navy);
+    font-size: 14px;
+    color: var(--on-navy-muted);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--on-navy);
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+  }
+  ul a,
+  ul span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+  }
+  ul a {
+    text-decoration: underline;
+    text-decoration-color: rgb(233 230 224 / 0.35);
+    text-underline-offset: 3px;
+  }
+  ul a:hover {
+    color: var(--on-navy);
+    text-decoration-color: currentColor;
+  }
+</style>

@@ -1,0 +1,326 @@
+---
+// Works with, then the FAQ. Tools are plain text labels (no vendor
+// logos). Enodia watches files, so any agent in its own worktree is
+// covered today; warnings inside an agent's context need a hook per tool.
+import { ISSUES } from '../data/site';
+
+const tools = [
+  { name: 'Claude Code', tag: 'Phase 2' },
+  { name: 'MCP clients', tag: 'Phase 2' },
+  { name: 'Codex', tag: 'later' },
+  { name: 'Cursor', tag: 'later' },
+  { name: 'Gemini CLI', tag: 'later' },
+];
+
+const faq = [
+  {
+    id: 'general',
+    name: 'General',
+    items: [
+      {
+        q: 'What is Enodia?',
+        a: 'A small local tool that runs beside your AI coding agents and spots overlapping and conflicting work while they are still writing it, before anyone merges.',
+      },
+      {
+        q: 'Do I have to change how I prompt?',
+        a: 'No. Give each agent its own git worktree and prompt it exactly as you do now. Enodia works in the background.',
+      },
+      {
+        q: 'How many agents can it handle?',
+        a: 'It is built and tested for 2 to 5 agents at once on one repository.',
+      },
+    ],
+  },
+  {
+    id: 'technical',
+    name: 'Technical',
+    items: [
+      {
+        q: 'Does it work with subagents?',
+        a: 'Yes, when each subagent works in its own git worktree. Subagents that share one folder are planned for Phase 3.',
+      },
+      {
+        q: 'Will it slow my machine or my agents down?',
+        a: 'No. It sits idle when nothing changes (0% CPU over a minute idle in our measurements), runs its work at low priority and uses about 14 MB of memory with five agents. Agents never wait on it.',
+      },
+      {
+        q: 'How does it find conflicts?',
+        a: 'It snapshots each agent’s work, uncommitted changes included, and test-merges agents that touch the same files with <code>git merge-tree --write-tree</code>, inside git’s object store. No working folder, no checkout.',
+      },
+    ],
+  },
+  {
+    id: 'safety',
+    name: 'Safety and privacy',
+    items: [
+      {
+        q: 'Does it change my code?',
+        a: 'Never. It only reads your work. To test-merge, it writes snapshots into git’s object store with no branch or ref pointing at them, and git’s normal cleanup removes them. It never edits files, switches branches, commits to your branches or pushes.',
+      },
+      {
+        q: 'Does anything leave my machine?',
+        a: 'No. It runs locally, talks over a socket only your user account can open, has no network listener and no telemetry.',
+      },
+    ],
+  },
+];
+---
+
+<section class="works defer" aria-labelledby="works-title">
+  <div class="wrap">
+    <div class="works-grid">
+      <div>
+        <p class="label">Works with</p>
+        <h2 class="h2" id="works-title">The agents you already run.</h2>
+      </div>
+      <div class="works-body">
+        <p>
+          Enodia watches files, not tools: <strong>any agent that edits its own git worktree is covered today</strong>. Warnings
+          inside an agent’s context need a hook for each tool, and those come next.
+        </p>
+        <p class="tools-key">Each tag says when warnings inside that tool’s own context arrive. Phase 2 is the next milestone.</p>
+        <ul class="tools" role="list">
+          <li><span class="tool">git 2.38+</span><span class="tag tag-now">required</span></li>
+          {
+            tools.map((t) => (
+              <li>
+                <span class="tool">{t.name}</span>
+                <span class="tag">{t.tag}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="faq defer" id="faq" aria-labelledby="faq-title">
+  <div class="wrap faq-grid">
+    <div class="side">
+      <p class="label">FAQ</p>
+      <h2 class="h2" id="faq-title">Frequently asked questions</h2>
+    </div>
+    <div class="tablist" role="tablist" aria-label="Question topics">
+      {
+        faq.map((c, i) => (
+          <button
+            type="button"
+            role="tab"
+            id={`faq-tab-${c.id}`}
+            aria-controls={`faq-panel-${c.id}`}
+            aria-selected={i === 0 ? 'true' : 'false'}
+            tabindex={i === 0 ? 0 : -1}
+          >
+            {c.name}
+          </button>
+        ))
+      }
+    </div>
+    <div class="ask">
+      <p>Didn’t find your answer?</p>
+      <a class="btn btn-secondary" href={ISSUES}>Open an issue</a>
+    </div>
+
+    <div class="panels">
+      {
+        faq.map((c, i) => (
+          <div class="panel" role="tabpanel" id={`faq-panel-${c.id}`} aria-labelledby={`faq-tab-${c.id}`} hidden={i !== 0}>
+            <h3 class="panel-name">{c.name}</h3>
+            {c.items.map((it, j) => (
+              <details name={`faq-${c.id}`} open={j === 0}>
+                <summary>{it.q}</summary>
+                <p set:html={it.a} />
+              </details>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .works {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .works-grid {
+    display: grid;
+    gap: 24px;
+  }
+  .h2 {
+    margin-top: 20px;
+  }
+  .works-body p {
+    color: var(--ink-muted);
+    max-width: 36em;
+  }
+  .works-body strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .tools li {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px 8px 14px;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-code);
+    background: var(--surface);
+  }
+  .tool {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .tools-key {
+    margin-top: 16px;
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .faq-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'side' 'tabs' 'panels' 'ask';
+    gap: 24px;
+  }
+  .side {
+    grid-area: side;
+  }
+  .tablist {
+    grid-area: tabs;
+    display: none;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  :global(.js) .tablist {
+    display: flex;
+  }
+  .panels {
+    grid-area: panels;
+    min-width: 0;
+  }
+  .ask {
+    grid-area: ask;
+  }
+  [role='tab'] {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--r-code);
+    background: transparent;
+    font-size: 16px;
+    text-align: left;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  [role='tab']:hover {
+    color: var(--ink);
+  }
+  [role='tab'][aria-selected='true'] {
+    background: var(--tint);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .ask {
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+  }
+  .ask p {
+    margin-bottom: 12px;
+    color: var(--ink-muted);
+  }
+
+  .panel-name {
+    margin: 0 0 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+  :global(.js) .panel-name {
+    display: none;
+  }
+  :global(html:not(.js)) .panel[hidden] {
+    display: block;
+  }
+  :global(html:not(.js)) .panel + .panel {
+    margin-top: 32px;
+  }
+  details {
+    border-bottom: 1px solid var(--tint);
+    border-radius: 12px;
+    transition: background-color 200ms var(--ease-out);
+  }
+  details[open] {
+    background: var(--tint);
+    border-bottom-color: transparent;
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 60px;
+    padding: 12px 20px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 600;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  details:not([open]) summary:hover {
+    background: rgb(233 230 224 / 0.5);
+    border-radius: 12px;
+  }
+  summary::after {
+    content: '+' / '';
+    margin-left: auto;
+    font-family: var(--mono);
+    font-weight: 400;
+    color: var(--ink-muted);
+  }
+  details[open] summary::after {
+    content: '−' / '';
+  }
+  details p {
+    padding: 0 20px 20px;
+    color: var(--ink-muted);
+    max-width: 38em;
+  }
+
+  @media (min-width: 900px) {
+    .works-grid {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      gap: 64px;
+      align-items: start;
+    }
+    .faq-grid {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      grid-template-areas: 'side panels' 'tabs panels' 'ask panels';
+      grid-template-rows: auto auto 1fr;
+      column-gap: 64px;
+      row-gap: 28px;
+    }
+    .tablist {
+      flex-direction: column;
+    }
+    .ask {
+      align-self: start;
+      margin-top: 8px;
+    }
+  }
+</style>
