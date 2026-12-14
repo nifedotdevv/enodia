@@ -73,6 +73,7 @@ go test -race ./...   # must pass before every commit
 ## Docs
 
 - [docs/PRD.md](docs/PRD.md): product requirements, architecture, performance budget and roadmap.
-- [docs/phase-1-plan.md](docs/phase-1-plan.md): the current phase's steps and acceptance tests, and the gate demo.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): Phase 1's steps and acceptance tests, and its gate demo.
 - [docs/phase-1-report.md](docs/phase-1-report.md): what Phase 1 built, its measured numbers and known limitations.
+- [docs/phase-2-plan.md](docs/phase-2-plan.md): the current phase's steps, acceptance tests and decisions on warnings and blocking.
 - [docs/research-review.md](docs/research-review.md): the research behind the design.
