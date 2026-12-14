@@ -52,6 +52,7 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 | `internal/hooks/` | Per-harness hook adapters (Claude Code first); fail open |
 | `internal/mcp/` | MCP server: `claim`, `who_owns`, `peers`, `report_done` |
 | `docs/` | Product and research docs |
+| `web/` | The landing page (Astro, static); see [web/README.md](web/README.md) |
 
 ## Docs
 
@@ -59,3 +60,8 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 - [Product requirements (PRD)](docs/PRD.md)
 - [Phase 1 report](docs/phase-1-report.md)
 - [Research review](docs/research-review.md)
+- [Landing page](web/) ([spec](docs/landing-page-spec.md), [what changes when Phase 2 ships](web/TODO.md))
+
+## Licence
+
+[Apache 2.0](LICENSE).
