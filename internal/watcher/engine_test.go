@@ -896,6 +896,47 @@ func TestEngineBranchSwitch(t *testing.T) {
 	})
 }
 
+// TestEngineCommitMovesHead: a commit changes no working file, but it
+// moves the agent's branch. The agent is re-snapshotted once, and the
+// result carries the new head. Still true after `git pack-refs` removed
+// the branch's loose ref and its folder, which the next commit recreates.
+func TestEngineCommitMovesHead(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	h := newHarness(t, r, nil)
+	h.settle("feat/a")
+
+	commit := func(file string) {
+		t.Helper()
+		from := h.mark()
+		r.Write(a, file, "package app\n")
+		h.waitFor(from, 3*time.Second, "for the edit to "+file, updatedWith("feat/a", file))
+		time.Sleep(time.Second) // the edit's events are over
+		before := h.snapshotCount("feat/a")
+
+		from = h.mark()
+		r.Commit(a, "add "+file)
+		head := r.Run(a, "rev-parse", "HEAD")
+		res := h.waitFor(from, 3*time.Second, "with the head after committing "+file, func(res Result) bool {
+			return res.Kind == ResultUpdated && res.Agent.ID == a && res.Agent.Worktree.Head == head
+		})
+		if !hasChange(res, file) {
+			t.Errorf("committed %s is no longer the agent's change: %s", file, res)
+		}
+		time.Sleep(time.Second)
+		if got := h.snapshotCount("feat/a") - before; got != 1 {
+			t.Errorf("committing %s caused %d snapshots, want 1", file, got)
+		}
+	}
+	commit("src/one.go")
+
+	r.Run(r.Dir, "pack-refs", "--all")
+	if _, err := os.Stat(filepath.Join(r.Dir, ".git", "refs", "heads", "feat")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pack-refs kept the refs/heads/feat folder (%v); the test needs it gone", err)
+	}
+	commit("src/two.go")
+}
+
 // TestEngineReady: ResultReady comes once, after every agent's first
 // snapshot.
 func TestEngineReady(t *testing.T) {
