@@ -132,10 +132,12 @@ const logs = [
     margin: 8px calc(-1 * clamp(20px, 5.5vw, 80px) - var(--inset)) 0 calc(-1 * clamp(20px, 5.5vw, 80px));
   }
 
-  /* The drawing fills its box; the box's shape decides the crop. */
+  /* The drawing fills its box; the box's shape decides the crop. Below
+     1024 px the flag line gets its own strip above it, so the agents
+     never pass under the text. */
   .graph-col :global(.graph) {
     position: absolute;
-    inset: 0;
+    inset: 44px 0 0;
   }
   .flag {
     position: absolute;
@@ -223,15 +225,29 @@ const logs = [
       position: absolute;
       top: 0;
       bottom: 0;
-      left: 44%;
+      /* At most 800 px wide, so the drawing keeps its laptop scale on
+         big screens instead of growing into the flag line. */
+      left: max(44%, calc(100% + var(--inset) + 1px - 800px));
       right: calc(-1 * var(--inset) - 1px);
       aspect-ratio: auto;
       margin: 0;
+    }
+    .graph-col :global(.graph) {
+      inset: 0;
     }
     .flag {
       top: 40px;
       left: auto;
       right: calc(var(--inset) + 32px);
+    }
+  }
+  /* Narrow desktops: the drawing's scale is set by its height here, so the
+     agents enter close to the text. Keep the subtext and the command line
+     short enough to end before them (the headline keeps its width). */
+  @media (min-width: 1024px) and (max-width: 1199px) {
+    .sub,
+    .copy :global([data-term]) {
+      max-width: 25rem;
     }
   }
 </style>

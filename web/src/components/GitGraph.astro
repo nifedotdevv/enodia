@@ -173,7 +173,9 @@ const hit = [
     display: block;
     width: 100%;
     height: 100%;
-    overflow: visible;
+    /* The drawing is cropped to its box (preserveAspectRatio slice): what
+       falls outside must stay hidden, or it paints over the nav and text. */
+    overflow: hidden;
   }
   .live {
     position: absolute;
