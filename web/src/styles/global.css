@@ -1,20 +1,34 @@
-/* Enodia landing page: tokens and base styles.
-   Warm paper, deep navy ink, one amber accent for actions and warnings. */
+/* Enodia landing page, dark: a blue-black page, raised surfaces, navy
+   bands and one orange accent for the action and the alert.
+   Contrast (WCAG): ink 14.5:1 on --surface, muted 7.4:1, faint 5.5:1,
+   amber text 6.7:1; white on the orange button 4.9:1. Faint text is never
+   used on --navy-raised (4.2:1). */
 
 :root {
-  --paper: #f5f4f1;
-  --surface: #ffffff;
-  --tint: #e9e6e0;
-  --ink: #1a2238;
-  --ink-muted: #5f6474;
-  --rule: rgb(26 34 56 / 0.14);
-  --navy: #141a2b;
-  --navy-raised: #1f2840;
-  --on-navy: #e9e6e0;
-  --on-navy-muted: #a9b0c2;
-  --rule-navy: rgb(233 230 224 / 0.14);
-  --amber: #f2a22c;
-  --amber-ink: #8f5a00; /* amber for text on paper: 5.2:1 */
+  color-scheme: dark;
+
+  --paper: #0c0e14; /* the page */
+  --paper-deep: #0a0c11; /* the page's edges, terminal screens */
+  --surface: #151a24; /* cards */
+  --surface-2: #1c2230; /* rows and panels inside cards */
+  --surface-3: #262d3d; /* hover on --surface-2 */
+  --tint: #232a3a; /* chips, inline code */
+  --ink: #eceae6;
+  --ink-muted: #a4a9b5;
+  --ink-faint: #8b919e;
+  --chip-ink: #c8ccd8;
+  --rule: rgb(236 234 230 / 0.1);
+  --navy: #1a2136;
+  --navy-raised: #252e4a;
+  --on-navy: #f1f0ee;
+  --on-navy-muted: #b9bfcc;
+  --rule-navy: rgb(241 240 238 / 0.14);
+  --amber: #e4572e;
+  --amber-strong: #c94320; /* button fill, with white text */
+  --amber-ink: #f3805c; /* orange text on dark */
+  --amber-tint: rgb(228 87 46 / 0.16);
+  --focus: #f3805c;
+  --shadow: rgb(0 0 0 / 0.45);
 
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
@@ -27,12 +41,14 @@
   /* Sections are panels inset from the window's edge, on the paper. */
   --r-panel: clamp(18px, 2.4vw, 24px);
   --inset: clamp(8px, 2.6vw, 40px);
-  --rule-soft: rgb(26 34 56 / 0.08);
+  --rule-soft: rgb(236 234 230 / 0.06);
   --panel-gap: clamp(8px, 1.6vw, 16px);
 
   --max: 1120px;
   --gutter: clamp(20px, 4vw, 32px);
-  --section: clamp(72px, 10vw, 128px);
+  --section: clamp(72px, 8.4vw, 120px);
+  --lede-gap: 20px;
+  --content-gap: 48px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -109,16 +125,13 @@ kbd {
   font-size: 0.92em;
 }
 
-/* Focus ring: ink on the light sections, amber on navy (both well over 3:1). */
+/* Focus ring: light orange on every dark background (6:1 or more). */
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
-  border-radius: 4px;
 }
 
-.on-navy :focus-visible {
-  outline-color: var(--amber);
-}
+
 
 .wrap {
   width: 100%;
@@ -155,26 +168,6 @@ kbd {
   top: 12px;
 }
 
-/* Section label: a small mono tag, used once per section. */
-.label {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  background: var(--tint);
-  color: var(--ink-muted);
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.on-navy .label {
-  background: var(--navy-raised);
-  color: var(--on-navy-muted);
-}
-
 .h2 {
   font-size: clamp(30px, 4.2vw, 40px);
   line-height: 1.15;
@@ -186,6 +179,8 @@ kbd {
 .lede {
   color: var(--ink-muted);
   max-width: 34em;
+  margin-top: var(--lede-gap);
+  text-wrap: pretty;
 }
 
 .on-navy {
@@ -205,7 +200,7 @@ summary code {
   padding: 1px 5px;
   border-radius: var(--r-chip);
   background: var(--tint);
-  font-size: 0.86em;
+  font-size: 0.9em;
   white-space: nowrap;
 }
 
@@ -221,15 +216,13 @@ summary code {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 20px;
+  min-height: 48px;
+  padding: 0 24px;
   border-radius: var(--r-pill);
   border: 1px solid transparent;
-  font-family: var(--mono);
-  font-size: 13px;
+  font-family: var(--sans);
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -239,16 +232,16 @@ summary code {
 }
 
 .btn-primary {
-  background: var(--amber);
-  color: var(--navy);
+  background: var(--amber-strong);
+  color: #ffffff;
 }
 
 .btn-primary:hover {
-  background: #f6b24e;
+  background: #b83d20;
 }
 
 .btn-primary:active {
-  background: #e8961c;
+  background: #a9361d;
 }
 
 .btn-secondary {
@@ -271,34 +264,13 @@ summary code {
   border-color: var(--on-navy);
 }
 
-/* Small status tags: "today", "Phase 2", "later". */
-.tag {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: var(--r-chip);
-  border: 1px solid var(--rule);
-  color: var(--ink-muted);
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  vertical-align: 2px;
-}
-
-.tag-now {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-
-.on-navy .tag {
-  border-color: rgb(233 230 224 / 0.3);
-  color: var(--on-navy-muted);
-}
-
 section {
   padding-block: var(--section);
+}
+
+/* Two plain sections in a row share one gap, not two. */
+.defer:not(.on-navy) + .defer:not(.on-navy) {
+  padding-top: 0;
 }
 
 /* Sections below the hero are laid out and painted only when they come
@@ -306,6 +278,40 @@ section {
 .defer {
   content-visibility: auto;
   contain-intrinsic-size: auto 1000px;
+}
+
+/* Small lift on actual product cards, plus a once-only scroll entrance. */
+.lift-card {
+  transition:
+    translate 240ms var(--ease-out),
+    box-shadow 240ms var(--ease-out),
+    border-color 240ms var(--ease-out);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .lift-card:hover {
+    translate: 0 -5px;
+    box-shadow: 0 18px 36px var(--shadow), 0 3px 8px rgb(0 0 0 / 0.3);
+  }
+}
+
+.will-reveal {
+  opacity: 0;
+  translate: 0 16px;
+  transition:
+    opacity 620ms var(--ease-out),
+    translate 620ms var(--ease-out);
+}
+
+.will-reveal.revealed {
+  opacity: 1;
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lift-card {
+    transition: none;
+  }
 }
 
 /* Raw data on demand: a branch's log, merge-tree's output. Shown on
@@ -320,10 +326,11 @@ section {
   background: var(--navy);
   color: var(--on-navy);
   font-family: var(--mono);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 12px 32px rgb(20 26 43 / 0.18);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  border: 1px solid var(--rule-navy);
   pointer-events: none;
 }
 .raw[hidden] {
@@ -347,7 +354,8 @@ section {
 .raw-note {
   margin-top: 10px;
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .raw-wide {

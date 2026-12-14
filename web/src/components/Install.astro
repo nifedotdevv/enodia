@@ -1,259 +1,241 @@
 ---
-// Install: four steps, every command one that works today. The OS tabs
-// change step 1 only. Homebrew is not published yet, so macOS and Linux
-// use Go until it is.
-import CodeBlock from './CodeBlock.astro';
+import CopyCommand from './CopyCommand.astro';
 import { INSTALL_CMD, REPO } from '../data/site';
 
-const tabs = [
-  {
-    id: 'macos',
-    name: 'macOS',
-    lines: [INSTALL_CMD],
-    note: 'Needs Go 1.24 or newer (<code>brew install go</code>) and git 2.38 or newer. Homebrew for Enodia itself is coming soon.',
-  },
-  {
-    id: 'linux',
-    name: 'Linux',
-    lines: [INSTALL_CMD],
-    note: 'Needs Go 1.24 or newer and git 2.38 or newer; distribution packages of Go are often older. Homebrew is coming soon.',
-  },
-  {
-    id: 'source',
-    name: 'From source',
-    lines: [`git clone ${REPO}.git`, 'cd enodia && make build'],
-    note: 'Builds <code>bin/enodia</code>. Needs Go 1.24 or newer, make and git 2.38 or newer.',
-  },
-];
-
-const steps = [
-  {
-    title: 'Check your machine',
-    body: 'Confirms git 2.38 or newer and that you are inside a git repository.',
-    lines: ['cd your-repo', 'enodia doctor'],
-  },
-  {
-    title: 'Give each agent a worktree, then start Enodia',
-    body: 'Start each agent in its own worktree. Enodia runs in the background and watches them all.',
-    lines: ['git worktree add -b agent/a ../your-repo-a', 'git worktree add -b agent/b ../your-repo-b', 'enodia up'],
-  },
-  {
-    title: 'See what your agents are doing',
-    body: 'Lists each agent’s changes, the files they share and any real conflicts. In scripts, <code>--check</code> exits 1 on a conflict.',
-    lines: ['enodia status'],
-  },
+const commands = [
+  { number: '01', label: 'Install Enodia', hint: 'Install the single Go binary.', command: INSTALL_CMD },
+  { number: '02', label: 'Check your repository', hint: 'Run this from the repository root.', command: 'enodia doctor' },
+  { number: '03', label: 'Create an agent worktree', hint: 'From the repository root, create a separate folder for an agent.', command: 'git worktree add -b agent/a ../your-repo-a' },
+  { number: '04', label: 'Start Enodia', hint: 'From the repository root, start the watcher and check its status.', command: 'enodia up && enodia status' },
 ];
 ---
 
 <section class="install defer" id="install" aria-labelledby="install-title">
-  <div class="wrap">
-    <p class="label">Install</p>
-    <h2 class="h2" id="install-title">Running in under five minutes.</h2>
-
-    <ol class="steps" role="list">
-      <li class="step">
-        <span class="n" aria-hidden="true">01</span>
-        <div class="desc">
-          <h3>Install</h3>
-          <p>One binary with no runtime. Until Homebrew is ready, Go builds it for you.</p>
-          <div class="tablist" role="tablist" aria-label="Your system">
-            {
-              tabs.map((t, i) => (
-                <button
-                  type="button"
-                  role="tab"
-                  id={`tab-${t.id}`}
-                  aria-controls={`panel-${t.id}`}
-                  aria-selected={i === 0 ? 'true' : 'false'}
-                  tabindex={i === 0 ? 0 : -1}
-                >
-                  {t.name}
-                </button>
-              ))
-            }
-          </div>
+  <div class="wrap install-grid">
+    <div class="terminal-shell lift-card" data-reveal>
+      <div class="terminal-card">
+        <div class="terminal-titlebar">
+          <strong>Setup commands</strong>
+          <span>Four steps</span>
         </div>
-        <div class="panels">
-          {
-            tabs.map((t, i) => (
-              <div class="panel" role="tabpanel" id={`panel-${t.id}`} aria-labelledby={`tab-${t.id}`} hidden={i !== 0}>
-                <p class="panel-name">{t.name}</p>
-                <CodeBlock lines={t.lines} label={`Install on ${t.name}`} />
-                <p class="note" set:html={t.note} />
+        <ol class="terminal-commands" aria-label="Enodia setup steps">
+          {commands.map((item) => (
+            <li class="terminal-row">
+              <div class="step-heading">
+                <span class="step-number">{item.number}</span>
+                <div>
+                  <h3>{item.label}</h3>
+                  <p>{item.hint}</p>
+                </div>
               </div>
-            ))
-          }
-        </div>
-      </li>
-      {
-        steps.map((s, i) => (
-          <li class="step">
-            <span class="n" aria-hidden="true">
-              {String(i + 2).padStart(2, '0')}
-            </span>
-            <div class="desc">
-              <h3>{s.title}</h3>
-              <p set:html={s.body} />
-            </div>
-            <div class="panels">
-              <CodeBlock lines={s.lines} label={s.title} />
-            </div>
-          </li>
-        ))
-      }
-    </ol>
-
-    <div class="after">
-      <p class="done">
-        <strong>That’s it.</strong> Keep working as usual. Run <code>enodia status</code> any time to see what your agents are
-        doing, and <code>enodia down</code> to stop.
-      </p>
-      <p class="next">
-        <span class="tag">Phase 2</span> <code>enodia install claude-code</code> will add hooks, so the warning lands in the
-        agent’s own context before the edit.
-      </p>
+              <CopyCommand cmd={item.command} label={`Copy ${item.label}`} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+    <div class="install-copy">
+      <h2 class="h2" id="install-title">Get started in four steps.</h2>
+      <p class="lede">Install Enodia, check your repository, create one worktree for each agent, then start the watcher.</p>
+      <p class="requirements">Needs Go 1.24+ and Git 2.38+. <a href={`${REPO}/blob/main/README.md`}>Read the install guide</a>.</p>
     </div>
   </div>
 </section>
 
 <style>
-  .h2 {
-    margin-top: 20px;
+  .install {
+    padding-block: 112px 124px;
+    background: var(--paper);
   }
-  .steps {
-    margin-top: 56px;
-    border-top: 1px solid var(--rule);
-  }
-  .step {
+  .install-grid {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    grid-template-areas: 'n desc' 'n code';
-    column-gap: 8px;
-    row-gap: 16px;
-    padding-block: 28px;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    grid-template-areas: 'terminal copy';
+    align-items: center;
+    gap: clamp(48px, 8vw, 112px);
+  }
+  .terminal-shell {
+    grid-area: terminal;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+  }
+  .terminal-card {
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .terminal-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 56px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink-muted);
+    font-size: 13px;
+  }
+  .terminal-titlebar strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .terminal-titlebar span {
+    color: var(--ink-faint);
+    font-size: 12px;
+  }
+  .terminal-commands {
+    display: grid;
+    padding: 0 20px;
+  }
+  .terminal-row {
+    min-width: 0;
+    padding: 18px 0;
     border-bottom: 1px solid var(--rule);
   }
-  .n {
-    grid-area: n;
-    font-family: var(--mono);
-    font-size: 13px;
-    line-height: 28px;
-    color: var(--ink-muted);
+  .terminal-row:last-child {
+    border-bottom: 0;
   }
-  .desc {
-    grid-area: desc;
+  .step-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
   }
-  .panels {
-    grid-area: code;
-    min-width: 0;
-  }
-  h3 {
-    font-size: 20px;
-    line-height: 28px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .desc p {
-    margin-top: 6px;
-    color: var(--ink-muted);
-    max-width: 30em;
-  }
-
-  /* Tabs */
-  .tablist {
-    display: none;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 16px;
-    padding: 4px;
-    border-radius: var(--r-pill);
-    background: var(--tint);
-  }
-  [role='tab'] {
-    min-height: 36px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: var(--r-pill);
-    background: transparent;
-    font-size: 14px;
-    color: var(--ink-muted);
-    cursor: pointer;
-    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
-  }
-  @media (max-width: 479px) {
-    .tablist {
-      gap: 2px;
-    }
-    [role='tab'] {
-      padding: 0 10px;
-      font-size: 13px;
-    }
-  }
-  [role='tab']:hover {
-    color: var(--ink);
-  }
-  [role='tab'][aria-selected='true'] {
-    background: var(--surface);
-    color: var(--ink);
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgb(26 34 56 / 0.12);
-  }
-  :global(.js) .tablist {
-    display: inline-flex;
-  }
-  .panel + .panel {
-    margin-top: 20px;
-  }
-  /* Without JS there are no tabs, so every panel shows. */
-  :global(html:not(.js)) .panel[hidden] {
-    display: block;
-  }
-  /* The panel's own name only shows without JS, when every panel is listed. */
-  .panel-name {
-    margin-bottom: 8px;
+  .step-number {
+    flex: none;
+    padding-top: 1px;
+    color: var(--ink-faint);
     font-family: var(--mono);
     font-size: 12px;
-    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
   }
-  :global(.js) .panel-name {
-    display: none;
-  }
-  :global(.js) .panel + .panel {
-    margin-top: 0;
-  }
-  .note {
-    margin-top: 10px;
+  .step-heading h3 {
+    color: var(--ink);
     font-size: 14px;
-    line-height: 22px;
-    color: var(--ink-muted);
+    font-weight: 500;
+    line-height: 1.35;
   }
-
-  .after {
+  .step-heading p {
+    margin-top: 2px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .terminal-row :global(.cmd) {
     display: grid;
-    gap: 16px;
-    margin-top: 40px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 58px;
+    padding: 0 6px 0 12px;
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.45;
   }
-  .done {
-    padding: 18px 20px;
-    border-radius: var(--r-card);
-    background: var(--surface);
-    border: 1px solid var(--rule);
+  .terminal-row :global(.prompt) {
+    padding-block: 12px;
+    color: var(--ink-faint);
   }
-  .next {
-    font-size: 15px;
+  .terminal-row :global(.text) {
+    padding-block: 12px;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    font-size: 16px;
+  }
+  .terminal-row :global(.cursor) {
+    display: none;
+    animation: none;
+  }
+  .terminal-row :global(.copy) {
+    min-width: 44px;
+    min-height: 44px;
     color: var(--ink-muted);
   }
-
-  @media (min-width: 900px) {
-    .step {
-      grid-template-columns: 56px minmax(0, 5fr) minmax(0, 7fr);
-      grid-template-areas: 'n desc code';
-      column-gap: 24px;
+  .terminal-row :global(.copy:hover) {
+    background: var(--tint);
+    color: var(--ink);
+  }
+  .terminal-row :global(.echo) { display: none; }
+  .install-copy {
+    grid-area: copy;
+  }
+  .install-copy .h2 {
+    max-width: 10em;
+    margin-top: 0;
+    color: var(--ink);
+    font-size: clamp(38px, 4vw, 52px);
+    font-weight: 400;
+    letter-spacing: -0.04em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+  .install-copy .h2 strong {
+    font-weight: 600;
+  }
+  .lede {
+    max-width: 34em;
+    margin-top: 20px;
+    color: var(--ink-muted);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .requirements {
+    margin-top: 18px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .requirements a {
+    color: var(--chip-ink);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 1080px) {
+    .install-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'copy' 'terminal';
+      gap: 28px;
     }
-    .after {
-      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-      align-items: center;
-      gap: 32px;
+    .terminal-shell {
+      width: min(100%, 620px);
+      margin-inline: auto;
+    }
+    .install-copy {
+      max-width: 620px;
+      margin-inline: auto;
+    }
+  }
+  @media (max-width: 560px) {
+    .install {
+      padding-block: 76px 88px;
+    }
+    .terminal-commands {
+      padding-inline: 14px;
+    }
+    .terminal-row {
+      padding-block: 14px;
+    }
+    .terminal-row :global(.cmd) {
+      min-height: 52px;
+      font-size: 14px;
+    }
+    .terminal-row :global(.text) {
+      font-size: 14px;
+    }
+    .terminal-titlebar {
+      padding-inline: 14px;
+    }
+    .step-heading h3 {
+      font-size: 13px;
+    }
+    .install-copy .h2 {
+      font-size: 38px;
     }
   }
 </style>

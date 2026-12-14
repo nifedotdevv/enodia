@@ -110,9 +110,8 @@ for (const list of document.querySelectorAll<HTMLElement>('[role="tablist"]')) {
   select(Math.max(0, tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true')), false);
 }
 
-// Figures that play once when they first scroll into view (the status
-// history fanning out, How it works' check). Without JS or with reduced
-// motion they simply show their final state.
+// Cards and diagrams rise in once as they enter the viewport. Without JS or
+// with reduced motion they remain visible in their final state.
 const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
 if (reveals.length && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
   const observer = new IntersectionObserver(
@@ -123,7 +122,7 @@ if (reveals.length && matchMedia('(prefers-reduced-motion: no-preference)').matc
         observer.unobserve(e.target);
       }
     },
-    { threshold: 0.25 },
+    { threshold: 0.08, rootMargin: '0px 0px -6% 0px' },
   );
   for (const el of reveals) {
     el.classList.add('will-reveal');

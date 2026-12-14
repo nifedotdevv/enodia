@@ -11,13 +11,17 @@ import Footer from '../components/Footer.astro';
 
 // Fonts are self-hosted from @fontsource, Latin subset, woff2 only.
 import sans400 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url';
+import sans500 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2?url';
 import sans600 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url';
+import sans700 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2?url';
 import mono400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2?url';
 import mono600 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2?url';
 
 const faces = [
   ['IBM Plex Sans', 400, sans400],
+  ['IBM Plex Sans', 500, sans500],
   ['IBM Plex Sans', 600, sans600],
+  ['IBM Plex Sans', 700, sans700],
   ['IBM Plex Mono', 400, mono400],
   ['IBM Plex Mono', 600, mono600],
 ] as const;
@@ -28,9 +32,9 @@ const fontCss = faces
   )
   .join('');
 
-const title = 'Enodia: parallel AI agents without the merge hell';
+const title = 'Enodia: Parallel AI Agents Without the Merge Hell';
 const description =
-  'Enodia watches every coding agent you run, each in its own git worktree, and flags conflicting work while they are still writing it. Local, read-only, one Go binary.';
+  'Enodia watches each AI coding agent’s git worktree and test-merges their changes in the background with git merge-tree, so a conflict shows up seconds after the edit that caused it. Local, read-only, one Go binary.';
 ---
 
 <!doctype html>
@@ -40,27 +44,29 @@ const description =
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f5f4f1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0e14" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={sans700} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sans600} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sans400} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sans500} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={mono400} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={mono600} as="font" type="font/woff2" crossorigin />
     <style set:html={fontCss}></style>
     <script is:inline>document.documentElement.classList.add('js');</script>
   </head>
-  <body id="top">
+  <body>
     <a class="skip" href="#main">Skip to content</a>
     <Nav />
     <main id="main">
       <Hero />
+      <HowItWorks />
       <TestRun />
       <Problem />
-      <HowItWorks />
       <Install />
       <Faq />
     </main>
