@@ -12,8 +12,48 @@ permissions:
   contents: read
 
 jobs:
+  # Which parts of the repository changed, so a change only to the website
+  # skips the Go jobs and a change only to Go skips the website job.
+  # Anything unclear (a manual run, a new branch) runs everything.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.diff.outputs.go }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compare with the base
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          # Pull requests: GITHUB_SHA is the test merge, so diffing it
+          # against the base tip gives exactly the pull request's files.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "Nothing to compare against: running every job."
+            { echo "go=true"; echo "web=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+          # Indented, so no file name can read as a workflow command.
+          printf '%s\n' "$files" | sed 's/^/  /'
+          # Go: anything outside web/.
+          if printf '%s\n' "$files" | grep -qv '^web/'; then go=true; else go=false; fi
+          # Web: web/, the report the page's numbers come from, or this file.
+          if printf '%s\n' "$files" | grep -qE '^(web/|docs/phase-1-report\.md$|\.github/workflows/ci\.yml$)'; then web=true; else web=false; fi
+          echo "go=$go web=$web"
+          { echo "go=$go"; echo "web=$web"; } >> "$GITHUB_OUTPUT"
+
   linux:
     name: Linux (vet, test -race, e2e)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +83,8 @@ jobs:
 
   macos:
     name: macOS (test-fast)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -61,3 +103,46 @@ jobs:
         run: go version && git --version
       - name: make test-fast
         run: make test-fast TESTFLAGS=-count=1
+
+  web:
+    name: Website (build, size budget, Lighthouse)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Versions
+        run: node --version && npm --version && google-chrome --version
+      - name: Install
+        run: npm ci
+      # Fails if JavaScript is over 30 KB compressed or the page over 500 KB.
+      - name: Build and check the size budget
+        run: npm run build
+      # Fails below 95 for performance or accessibility (median of 3 runs),
+      # over the size budget, or with layout shift; see lighthouserc.json.
+      # The runner has no unprivileged user namespaces for Chrome's sandbox.
+      - name: Lighthouse
+        run: npx lhci autorun --collect.settings.chromeFlags="--headless=new --no-sandbox"
+      - name: Keep the Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lighthouse-reports
+          path: web/.lighthouseci/
+          # The folder's name starts with a dot; it holds only reports.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
