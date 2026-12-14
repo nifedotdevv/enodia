@@ -55,7 +55,7 @@ More numbers:
 - **The daemon log is rotated only at `enodia up`**, once it is past 10 MB.
 - **Windows** builds, but the daemon does not run there.
 - **Harness files count as changes.** Claude Code's Bash sandbox creates empty placeholders (`.bashrc`, `.gitconfig`, `.claude/settings.json` and 20 more) in the working folder while a sandboxed command runs. Enodia reports them as new files in every agent, so they fill Overlaps; they never conflict and go away when the command ends.
-- **`head` in `status --json` goes stale after a commit.** It comes from the worktree list, which is re-read only when worktrees are added or removed. Conflict checks are not affected: each snapshot reads the worktree's `HEAD` itself.
+- **`head` in `status --json` goes stale after a commit.** It comes from the worktree list, which is re-read only when worktrees are added or removed. Conflict checks are not affected: each snapshot reads the worktree's `HEAD` itself. Fixed after Phase 1: the engine now watches each agent's branch ref and reports the head its snapshot read.
 
 ## What Phase 2 needs
 

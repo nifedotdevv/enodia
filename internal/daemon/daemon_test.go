@@ -266,6 +266,29 @@ func TestStatusOverSocket(t *testing.T) {
 	}
 }
 
+// TestStatusHeadIsCurrent: status shows the commit each agent has checked
+// out after a commit and after a merge, not the one it had when the
+// daemon found it.
+func TestStatusHeadIsCurrent(t *testing.T) {
+	gittest.Slow(t)
+	r := daemonRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	d := startDaemon(t, r, testPaths(t), nil)
+	headIs := func(want string) func(Status) bool {
+		return func(st Status) bool { return len(st.Agents) == 1 && st.Agents[0].Head == want }
+	}
+	d.waitStatus(2*time.Second, "the first head", headIs(r.Run(a, "rev-parse", "HEAD")))
+
+	r.Write(a, "a.go", "package a\n")
+	r.Commit(a, "A's work")
+	d.waitStatus(3*time.Second, "the head after a commit", headIs(r.Run(a, "rev-parse", "HEAD")))
+
+	r.Write(r.Dir, "main.txt", "x\n")
+	r.Commit(r.Dir, "main moves")
+	r.Run(a, "merge", "-q", "--no-edit", "main")
+	d.waitStatus(3*time.Second, "the head after a merge", headIs(r.Run(a, "rev-parse", "HEAD")))
+}
+
 func TestSecondDaemonRefuses(t *testing.T) {
 	r := daemonRepo(t)
 	paths := testPaths(t)

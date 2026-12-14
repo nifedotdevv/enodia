@@ -85,10 +85,11 @@ type CheckFunc func(ctx context.Context, pairs []overlap.Pair, sides map[string]
 //
 // It is event-driven: with no file events it runs no git command and does
 // no work. Under .git it reacts only to a few files git writes: each
-// worktree's HEAD (a branch switch), the base branch's ref and packed-refs
-// (the base moved), and the worktrees folder (`git worktree add` and
-// `remove`). Everything else there, including the objects Enodia writes
-// itself, is ignored, so there is no feedback loop.
+// worktree's HEAD (a branch switch), each agent's branch ref (a commit,
+// reset or merge moved it), the base branch's ref and packed-refs (the
+// base moved), and the worktrees folder (`git worktree add` and `remove`).
+// Everything else there, including the objects Enodia writes itself, is
+// ignored, so there is no feedback loop.
 //
 // Merge checks run one at a time on their own goroutine, so file events,
 // worktree changes and results never wait for a check. Results never wait
@@ -117,6 +118,7 @@ type Engine struct {
 	mu    sync.Mutex
 	roots map[string]*agentLoop // worktree folder → its loop
 	heads map[string]*agentLoop // worktree HEAD file → its loop
+	refs  map[string]*agentLoop // an agent's branch's loose ref file → its loop
 
 	fatalOnce sync.Once
 	fatalErr  error
@@ -136,6 +138,7 @@ func NewEngine(g *gitx.Git, dir string, cfg Config) *Engine {
 		rediscover: rediscoverDelay,
 		roots:      map[string]*agentLoop{},
 		heads:      map[string]*agentLoop{},
+		refs:       map[string]*agentLoop{},
 		addWatch:   func(w *fsnotify.Watcher, path string) error { return w.Add(path) },
 	}
 	e.snapshot = func(ctx context.Context, a Agent) (Snapshot, error) {
@@ -255,6 +258,52 @@ func (e *Engine) baseRefFile(ctx context.Context) string {
 	return filepath.Clean(path)
 }
 
+// headsDir is the folder git keeps loose branch refs in.
+func (e *Engine) headsDir() string { return filepath.Join(e.commonDir, "refs", "heads") }
+
+// trackBranch records the file git keeps l's branch in when the ref is
+// loose, so a commit, reset or merge that moves the branch re-snapshots
+// the agent even if it changes no working file. A detached HEAD has no
+// branch; its HEAD file is watched instead (see watchHead).
+func (e *Engine) trackBranch(l *agentLoop, a Agent) error {
+	ref := ""
+	if !a.Worktree.Detached && strings.HasPrefix(a.Worktree.Branch, "refs/heads/") {
+		ref = filepath.Join(e.commonDir, filepath.FromSlash(a.Worktree.Branch))
+	}
+	e.mu.Lock()
+	if l.ref != "" && e.refs[l.ref] == l {
+		delete(e.refs, l.ref)
+	}
+	l.ref = ref
+	if ref != "" {
+		e.refs[ref] = l
+	}
+	e.mu.Unlock()
+	if ref == "" {
+		return nil
+	}
+	return e.watchRefDirs(ref)
+}
+
+// watchRefDirs watches each folder from refs/heads down to the one that
+// holds ref, top first, so a folder created meanwhile is either found or
+// reported by its parent. Missing folders are skipped. These few folders
+// stay watched while the engine runs: they can be shared by several
+// agents and the base branch, and events in them for other refs are
+// dropped.
+func (e *Engine) watchRefDirs(ref string) error {
+	var dirs []string
+	for dir := filepath.Dir(ref); within(e.headsDir(), dir); dir = filepath.Dir(dir) {
+		dirs = append(dirs, dir)
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if err := e.watch(dirs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // resolveBase returns the commit the base branch points at, or "".
 func (e *Engine) resolveBase(ctx context.Context) string {
 	commit, err := revParse(ctx, e.git, e.dir, "--verify", "--quiet", e.cfg.BaseBranch()+"^{commit}")
@@ -350,7 +399,7 @@ func (e *Engine) pump(ctx context.Context, c *coordinator) {
 func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 	path := filepath.Clean(ev.Name)
 	if within(e.commonDir, path) {
-		e.dispatchGit(path, c)
+		e.dispatchGit(path, ev.Has(fsnotify.Create), c)
 		return
 	}
 
@@ -374,9 +423,26 @@ func (e *Engine) dispatch(ev fsnotify.Event, c *coordinator) {
 
 // dispatchGit handles an event under the shared .git folder. Only the
 // files named in the Engine comment matter; everything else is dropped.
-func (e *Engine) dispatchGit(path string, c *coordinator) {
+// created says whether the event created path.
+func (e *Engine) dispatchGit(path string, created bool, c *coordinator) {
 	e.mu.Lock()
-	l := e.heads[path]
+	l, branch := e.heads[path], e.refs[path]
+	if !created {
+		// Git moves a ref by renaming a lock file onto it, which is a
+		// create; removing a loose ref (pack-refs does) moves nothing.
+		branch = nil
+	}
+	// A folder on the way to an agent's branch ref (refs/heads/feat for
+	// feat/a) can be removed by git, which prunes empty ones, and come
+	// back with the branch's next commit.
+	var regained []*agentLoop
+	if created && l == nil && branch == nil && within(e.headsDir(), path) {
+		for ref, rl := range e.refs {
+			if ref != path && within(path, ref) {
+				regained = append(regained, rl)
+			}
+		}
+	}
 	e.mu.Unlock()
 	parent := filepath.Dir(path)
 	switch {
@@ -388,6 +454,19 @@ func (e *Engine) dispatchGit(path string, c *coordinator) {
 		c.signal(c.rediscover)
 	case path == e.baseFile, path == filepath.Join(e.commonDir, "packed-refs"):
 		c.signal(c.base)
+	case branch != nil:
+		// An agent's branch moved: a commit, reset or merge, which may
+		// change no working file. Re-snapshot it so its head is current.
+		branch.push(".", false)
+	case len(regained) > 0:
+		// Watch the folder again; the ref may already be written in it.
+		for _, rl := range regained {
+			if err := e.watchRefDirs(rl.branchRef()); err != nil {
+				e.fatal(err)
+				return
+			}
+			rl.push(".", false)
+		}
 	case path == filepath.Join(e.commonDir, "HEAD"):
 		// The main worktree is not an agent but switched branch: it may
 		// have become one.
@@ -612,6 +691,12 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 		if l, ok := c.agents[a.ID]; ok {
 			old := l.getAgent()
 			l.setAgent(a)
+			if old.Worktree.Branch != a.Worktree.Branch || old.Worktree.Detached != a.Worktree.Detached {
+				if err := c.e.trackBranch(l, a); err != nil {
+					c.e.fatal(err)
+					return
+				}
+			}
 			if old.Name != a.Name || old.Worktree.Branch != a.Worktree.Branch || old.Worktree.Detached != a.Worktree.Detached {
 				renamed = append(renamed, a)
 			}
@@ -620,6 +705,11 @@ func (c *coordinator) discover(ctx context.Context, wg *sync.WaitGroup) {
 		lctx, cancel := context.WithCancel(ctx)
 		l := &agentLoop{e: c.e, c: c, root: a.ID, agent: a, cancel: cancel,
 			pending: map[string]bool{}, notify: make(chan struct{}, 1), watched: map[string]bool{}}
+		if err := c.e.trackBranch(l, a); err != nil {
+			cancel()
+			c.e.fatal(err)
+			return
+		}
 		c.agents[a.ID] = l
 		if first {
 			c.initial[a.ID] = true
@@ -843,7 +933,11 @@ func (c *coordinator) handle(u update) {
 	c.queueBase(id, s, true)
 	c.kick()
 
-	r := c.result(ResultUpdated, s.Agent)
+	// The snapshot read HEAD just now; the agent's worktree record is from
+	// the last worktree list, which a commit or merge does not refresh.
+	a := s.Agent
+	a.Worktree.Head = s.Head
+	r := c.result(ResultUpdated, a)
 	r.Changes, r.Modified = s.Changes, s.Modified
 	c.e.emit(r)
 }
@@ -1066,6 +1160,7 @@ type agentLoop struct {
 	// Owned by the loop goroutine.
 	watched  map[string]bool
 	head     string // this worktree's HEAD file, once registered
+	ref      string // its branch's loose ref file in e.refs; "" if detached (guarded by e.mu)
 	lastTree string // tree of the last successful snapshot
 }
 
@@ -1342,16 +1437,24 @@ func (l *agentLoop) add(dir string) error {
 }
 
 func (l *agentLoop) unwatchAll() {
-	if l.head != "" {
-		l.e.mu.Lock()
-		if l.e.heads[l.head] == l {
-			delete(l.e.heads, l.head)
-		}
-		l.e.mu.Unlock()
+	l.e.mu.Lock()
+	if l.head != "" && l.e.heads[l.head] == l {
+		delete(l.e.heads, l.head)
 	}
+	if l.ref != "" && l.e.refs[l.ref] == l {
+		delete(l.e.refs, l.ref)
+	}
+	l.e.mu.Unlock()
 	for dir := range l.watched {
 		_ = l.e.fsw.Remove(dir) // fails harmlessly if the folder is gone or the watcher closed
 	}
+}
+
+// branchRef returns the loose ref file of l's branch, or "".
+func (l *agentLoop) branchRef() string {
+	l.e.mu.Lock()
+	defer l.e.mu.Unlock()
+	return l.ref
 }
 
 func isFatal(err error) bool { return errors.Is(err, ErrWatchLimit) }
