@@ -1,414 +1,384 @@
 ---
-// How it works, on navy: every agent's branch runs into one test merge
-// (git merge-tree, in git's object store), and the result comes out as
-// facts. Opening a step highlights its part of the picture.
-import { statusAfter } from '../data/status';
-import { metrics } from '../data/metrics';
+// How it works: the one full-bleed navy band. The gate demo's first check,
+// drawn as it happened: the two agents' first snapshots and their merge
+// base run into git merge-tree, and what comes out is the record Enodia
+// reported, field by field. Numbered notes beside each part say what it
+// is. Hovering, focusing or tapping the merge-tree node shows git's output.
+import { firstCheck, record } from '../data/gate';
 
-// Two drawings of the same picture: full branch names on wider screens,
-// short ones below 640 px so the chip text stays readable.
-const CH = 6.6; // mono 11px advance, in view-box units
-const PAD = 10;
-const GAP = 10;
-const H = 250;
-function layout(chips: string[], VW: number) {
-  const widths = chips.map((c) => Math.round(c.length * CH + PAD * 2));
-  const total = widths.reduce((a, b) => a + b, 0) + GAP * (chips.length - 1);
-  let x = (VW - total) / 2;
-  const placed = chips.map((name, i) => {
-    const out = { name, x, w: widths[i], cx: x + widths[i] / 2 };
-    x += widths[i] + GAP;
-    return out;
-  });
-  const node = { x: VW / 2, y: 196 };
-  const lines = placed.map(
-    (c) => `M${c.cx.toFixed(1)} 46C${c.cx.toFixed(1)} 136 ${node.x} ${node.y - 100} ${node.x} ${node.y - 22}`,
-  );
-  return { VW, placed, node, lines };
-}
-const variants = [
-  { id: 'wide', ...layout(['agent/ctx', 'agent/rename', 'agent/theme', 'agent/docs', 'main'], 460) },
-  { id: 'narrow', ...layout(['ctx', 'rename', 'theme', 'docs', 'main'], 300) },
+const sources = [
+  { ref: firstCheck.a.branch, hash: firstCheck.a.snapshot, role: 'snapshot' },
+  { ref: 'main', hash: firstCheck.base, role: 'merge base' },
+  { ref: firstCheck.b.branch, hash: firstCheck.b.snapshot, role: 'snapshot' },
 ];
-
-const steps = [
-  {
-    id: 'watch',
-    title: 'Watch',
-    body: 'Every agent’s edits are seen within a second, uncommitted work included, from each agent’s own git worktree. No setup inside the agents.',
-  },
-  {
-    id: 'check',
-    title: 'Check',
-    body: 'Enodia test-merges overlapping work with <code>git merge-tree</code>, inside git’s object store and without touching your files, so it reports real conflicts, not guesses.',
-  },
-  {
-    id: 'warn',
-    title: 'Warn',
-    phase: 'Phase 2',
-    body: 'The agent about to collide gets a short warning in its own context, just before the edit, and adapts. Today the same facts show in <code>enodia status</code>.',
-  },
-];
+const fields = [
+  ['type', record.type],
+  ['file', record.file],
+  ['a', record.a],
+  ['b', record.b],
+] as const;
 ---
 
 <section class="how on-navy defer" id="how" aria-labelledby="how-title">
-  <div class="wrap grid">
-    <div class="head">
-      <p class="label">How it works</p>
-      <h2 class="h2" id="how-title">See your agents work as one team.</h2>
-      <p class="lede">
-        Enodia runs quietly beside your agents. It sees every change they make, test-merges their work in the background,
-        and reports a conflict the moment it exists, before anyone merges. In Phase 2, the next milestone, it will also tell
-        the right agent, in its own context, before it edits something a teammate already changed.
-      </p>
-    </div>
-    <div class="steps" data-steps>
-        {
-          steps.map((s, i) => (
-            <details name="how-steps" data-step={s.id} open={i === 0}>
-              <summary>
-                <span class="n" aria-hidden="true">
-                  {String(i + 1).padStart(2, '0')}
-                </span>
-                <span class="t">{s.title}</span>
-                {s.phase && <span class="tag">{s.phase}</span>}
-              </summary>
-              <p set:html={s.body} />
-            </details>
-          ))
-        }
-    </div>
+  <div class="inner" data-raw-scope>
+    <h2 class="title" id="how-title">
+      <span class="l1">Enodia test-merges your agents’ work</span>
+      <span class="l2">inside git, before anyone merges.</span>
+    </h2>
 
-    <figure class="picture" data-picture data-step="watch">
-      {
-        variants.map(({ id, VW, placed, node, lines }) => (
-          <svg class:list={['drawing', id]} viewBox={`0 0 ${VW} ${H}`} aria-hidden="true" focusable="false">
-            <defs>
-              <mask id={`draw-${id}`} maskUnits="userSpaceOnUse" x="0" y="0" width={VW} height={H}>
-                <rect class="draw-rect" x="0" y="0" width={VW} height={H} fill="#fff" />
-              </mask>
-            </defs>
-            <g mask={`url(#draw-${id})`}>
-              <g class="lines-base">
-                {lines.map((d) => (
-                  <path d={d} />
-                ))}
-              </g>
-              <g class="lines-lit">
-                {lines.map((d) => (
-                  <path d={d} />
-                ))}
-              </g>
-            </g>
-            {placed.map((c) => (
-              <g class="chip">
-                <rect x={c.x} y="18" width={c.w} height="28" rx="6" />
-                <text x={c.cx} y="36.5" text-anchor="middle">
-                  {c.name}
-                </text>
-              </g>
-            ))}
-            <g class="merge">
-              <circle class="merge-ring" cx={node.x} cy={node.y} r="22" />
-              <circle class="merge-core" cx={node.x} cy={node.y} r="7" />
-            </g>
-            <text class="merge-label" x={node.x} y={node.y + 44} text-anchor="middle">
-              git merge-tree --write-tree
-            </text>
-          </svg>
-        ))
-      }
-
-      <div class="result">
-        <pre class="out"><span class="out-h">{statusAfter.heading}</span>
-  {statusAfter.line.type}  {statusAfter.line.file}  {statusAfter.line.pair}</pre>
-        <div class="slot">
-          <p class="slot-text" aria-hidden="true">Phase 2: the warning lands in agent/ctx’s own context</p>
-          <div class="card">
-            <p class="card-h"><span>Warning for agent/ctx, in its own context</span><span class="tag">Phase 2</span></p>
-            <dl>
-              <div><dt>File</dt><dd><code>money.go</code></dd></div>
-              <div><dt>Changed by</dt><dd>agent/rename, {metrics.firstDetection} s ago</dd></div>
-              <div><dt>Conflict</dt><dd>content, with your uncommitted edit</dd></div>
-            </dl>
-          </div>
-        </div>
+    <div class="check" data-reveal>
+      <div class="part lines">
+        <ul class="sources" role="list">
+          {
+            sources.map((s) => (
+              <li class:list={['src', { base: s.role === 'merge base' }]}>
+                <span class="ref">{s.ref}</span>
+                <span class="hash">{s.hash}</span>
+                <span class="role">{s.role}</span>
+              </li>
+            ))
+          }
+        </ul>
+        <svg class="converge" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <defs>
+            <mask id="draw-check" maskUnits="userSpaceOnUse" x="0" y="0" width="600" height="150">
+              <rect class="draw" x="0" y="0" width="600" height="150" fill="#fff"></rect>
+            </mask>
+          </defs>
+          <g mask="url(#draw-check)">
+            <path class="ln" d="M100 0C100 90 300 70 300 150" vector-effect="non-scaling-stroke"></path>
+            <path class="ln ln-base" d="M300 0V150" vector-effect="non-scaling-stroke"></path>
+            <path class="ln" d="M500 0C500 90 300 70 300 150" vector-effect="non-scaling-stroke"></path>
+          </g>
+        </svg>
       </div>
-      <figcaption class="visually-hidden">
-        Each agent’s branch and main run into one test merge; a conflict comes out as a status line and, in Phase 2, as a
-        warning in the agent’s own context.
-      </figcaption>
-    </figure>
+
+      <div class="part node">
+        <span class="dot" aria-hidden="true"></span>
+        <button type="button" class="cmd" data-raw="raw-check" aria-describedby="raw-check" aria-expanded="false">
+          git merge-tree --write-tree
+        </button>
+        <span class="exit" aria-hidden="true">exit {firstCheck.exit}</span>
+      </div>
+
+      <div class="part out">
+        <div class="record">
+          <p class="rec-h"><span>conflicts[0]</span><span>{record.at}</span></p>
+          <dl>
+            {
+              fields.map(([k, v]) => (
+                <div>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+        <p class="rec-src">As <code>enodia status --json</code> reported it during the run.</p>
+      </div>
+
+      <div class="note n1">
+        <p class="num" aria-hidden="true">1</p>
+        <p>
+          <strong>Snapshots.</strong> After half a second without new edits, Enodia writes each agent’s worktree,
+          uncommitted work included, to a commit no branch or ref points at. These are the first two of the run.
+        </p>
+      </div>
+      <div class="note n2">
+        <p class="num" aria-hidden="true">2</p>
+        <p>
+          <strong>Test merge.</strong> Agents that changed the same file are merged by git itself, in its object store: no
+          checkout, no working folder, your files untouched. Here git exits 1 and names <code>money.go</code>.
+        </p>
+      </div>
+      <div class="note n3">
+        <p class="num" aria-hidden="true">3</p>
+        <p>
+          <strong>Record.</strong> What comes out is built from fields, never from text an agent wrote. Today you read it in
+          <code>enodia status</code>.
+        </p>
+        <p class="next"><span class="tag">Phase 2</span> It will also reach agent/ctx, in its own context, before its next edit.</p>
+      </div>
+    </div>
+
+    <div class="raw raw-wide" id="raw-check" role="tooltip" hidden>
+      <p class="raw-cmd" aria-hidden="true">$ {firstCheck.command}</p>
+      <pre translate="no">{firstCheck.output.join('\n')}</pre>
+      <p class="raw-sub">exit {firstCheck.exit}: a tree ID and conflicts. Enodia runs it with -z.</p>
+    </div>
   </div>
 </section>
 
 <style>
-  .grid {
+  .how {
+    margin-top: var(--panel-gap);
+    padding: 0;
+  }
+  .inner {
+    position: relative;
+    max-width: calc(var(--max) + 2 * var(--gutter));
+    margin: 0 auto;
+    padding: clamp(72px, 10vw, 136px) var(--gutter);
+  }
+  .title {
+    max-width: 56rem;
+    font-size: clamp(30px, 5.2vw, 52px);
+    font-weight: 400;
+    line-height: 1.06;
+    letter-spacing: -0.032em;
+    color: var(--on-navy);
+  }
+  .l1,
+  .l2 {
+    display: block;
+  }
+  .l2 {
+    font-weight: 600;
+  }
+
+  /* The figure's three parts on the left, a note beside each. */
+  .check {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'head' 'picture' 'steps';
-    gap: 40px;
+    /* Stacked, the lines run straight into the node. */
+    grid-template-areas: 'n1' 'lines' 'node' 'n2' 'out' 'n3';
+    gap: 24px;
+    margin-top: clamp(40px, 5vw, 64px);
   }
-  .head {
-    grid-area: head;
+  .lines {
+    grid-area: lines;
   }
-  .steps {
-    grid-area: steps;
-  }
-  .picture {
-    grid-area: picture;
-  }
-  .drawing.wide {
-    display: none;
-  }
-  @media (min-width: 640px) {
-    .drawing.wide {
-      display: block;
-    }
-    .drawing.narrow {
-      display: none;
-    }
-  }
-  .h2 {
-    margin-top: 20px;
-  }
-  .lede {
-    margin-top: 20px;
-  }
-
-  /* Steps */
-  .steps {
-    border-top: 1px solid var(--rule-navy);
-  }
-  details {
-    border-bottom: 1px solid var(--rule-navy);
-  }
-  summary {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 56px;
-    cursor: pointer;
-    list-style: none;
-    font-size: 19px;
-    font-weight: 600;
-  }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  summary:hover .t {
-    text-decoration: underline;
-    text-decoration-color: rgb(233 230 224 / 0.4);
-    text-underline-offset: 4px;
-  }
-  summary::after {
-    content: '+' / '';
-    margin-left: auto;
-    font-family: var(--mono);
-    font-weight: 400;
-    color: var(--on-navy-muted);
-  }
-  details[open] summary::after {
-    content: '−' / '';
-  }
-  .n {
-    font-family: var(--mono);
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--on-navy-muted);
-  }
-  details p {
-    padding: 0 0 20px 34px;
-    color: var(--on-navy-muted);
-  }
-
-  /* Picture */
-  .picture {
-    padding: clamp(16px, 3vw, 24px);
-    border-radius: var(--r-card);
-    background: var(--navy-raised);
-  }
-  .drawing {
-    width: 100%;
-    height: auto;
-    overflow: visible;
-  }
-  .chip rect {
-    fill: var(--navy);
-    stroke: rgb(233 230 224 / 0.22);
-  }
-  .chip text {
-    font-family: var(--mono);
-    font-size: 12px;
-    fill: var(--on-navy);
-  }
-  .lines-base path,
-  .lines-lit path {
-    fill: none;
-    stroke-width: 1.5;
-  }
-  .lines-base path {
-    stroke: rgb(233 230 224 / 0.28);
-  }
-  .lines-lit path {
-    stroke: var(--on-navy);
-    stroke-width: 2;
-    opacity: 0;
-    transition: opacity 300ms var(--ease-out);
-  }
-  [data-step='watch'] .lines-lit path {
-    opacity: 1;
-  }
-  .merge {
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-  .merge-ring {
-    fill: var(--navy);
-    stroke: var(--on-navy);
-    stroke-width: 1.5;
-  }
-  .merge-core {
-    fill: var(--on-navy);
-  }
-  [data-step='check'] .merge {
-    animation: pulse 900ms var(--ease-out) 1;
-  }
-  @keyframes pulse {
-    40% {
-      transform: scale(1.18);
-    }
-  }
-  .merge-label {
-    font-family: var(--mono);
-    font-size: 12px;
-    fill: var(--on-navy-muted);
-  }
-
-  /* Draw the lines in once, top to bottom (only with JS and motion allowed). */
-  .draw-rect {
-    transition: transform 600ms var(--ease-out);
-  }
-  :global(.will-draw) .draw-rect {
-    transform: translateY(-250px);
-  }
-  :global(.will-draw.drawn) .draw-rect {
-    transform: none;
-  }
-
-  .result {
-    display: grid;
-    gap: 12px;
-    margin-top: 8px;
+  .node {
+    grid-area: node;
   }
   .out {
-    padding: 12px 14px;
-    border-left: 3px solid var(--amber);
-    border-radius: 0 var(--r-code) var(--r-code) 0;
-    background: var(--navy);
-    font-size: 12.5px;
-    line-height: 20px;
-    color: var(--on-navy);
-    overflow-x: auto;
+    grid-area: out;
   }
-  .out-h {
-    color: var(--amber);
-    font-weight: 600;
+  .n1 {
+    grid-area: n1;
   }
-  /* The warning card sits in a dashed slot; it slides up into place when
-     the Warn step is open. */
-  .slot {
-    display: grid;
-    border-radius: 12px;
-    outline: 1px dashed rgb(233 230 224 / 0.3);
-    outline-offset: -1px;
+  .n2 {
+    grid-area: n2;
   }
-  .slot-text,
-  .card {
-    grid-area: 1 / 1;
-  }
-  .slot-text {
-    align-self: center;
-    padding: 16px 18px;
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--on-navy-muted);
-    text-align: center;
-    transition: opacity 200ms var(--ease-out);
-  }
-  .card {
-    padding: 16px 18px;
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--ink);
-    opacity: 0;
-    transform: translateY(14px);
-    transition:
-      opacity 250ms var(--ease-out),
-      transform 400ms var(--ease-out);
-  }
-  [data-step='warn'] .card {
-    opacity: 1;
-    transform: none;
-  }
-  [data-step='warn'] .slot-text {
-    opacity: 0;
-  }
-  .card-h {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 600;
-  }
-  .card .tag {
-    border-color: var(--rule);
-    color: var(--ink-muted);
-  }
-  dl {
-    margin-top: 10px;
-    display: grid;
-    gap: 6px;
-    font-size: 14px;
-    line-height: 20px;
-  }
-  dl div {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 8px;
-  }
-  dt {
-    color: var(--ink-muted);
-  }
-  dd code {
-    font-size: 13px;
+  .n3 {
+    grid-area: n3;
   }
 
-  @media (min-width: 900px) {
-    .grid {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-      grid-template-areas: 'head picture' 'steps picture';
-      grid-template-rows: auto 1fr;
-      column-gap: 64px;
-      row-gap: 36px;
-    }
-    .picture {
-      align-self: center;
-    }
+  .sources {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: center;
+  }
+  .src {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .ref {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--on-navy);
+  }
+  .hash {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--on-navy);
+  }
+  .base .hash,
+  .base .ref {
+    color: var(--on-navy-muted);
+  }
+  .role {
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--on-navy-muted);
+  }
+  .converge {
+    display: block;
+    width: 100%;
+    height: clamp(90px, 14vw, 150px);
+    margin-top: 10px;
+  }
+  .ln {
+    fill: none;
+    stroke: var(--on-navy);
+    stroke-width: 1.75;
+  }
+  .ln-base {
+    stroke: var(--on-navy-muted);
+    stroke-dasharray: 3 5;
+  }
+  .draw {
+    transition: transform 900ms var(--ease-in-out);
+  }
+  .check:global(.will-reveal:not(.revealed)) .draw {
+    transform: translateY(-150px);
+  }
+
+  .node {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin-top: -24px;
+  }
+  .dot {
+    width: 18px;
+    height: 18px;
+    margin-top: -4px;
+    border: 3px solid var(--on-navy);
+    border-radius: 50%;
+    background: var(--navy);
+    transition: transform 400ms var(--ease-out) 900ms;
+  }
+  .check:global(.will-reveal:not(.revealed)) .dot {
+    transform: scale(0.4);
+  }
+  .cmd {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--rule-navy);
+    border-radius: var(--r-pill);
+    background: var(--navy-raised);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--on-navy);
+    cursor: help;
+    transition: border-color 160ms var(--ease-out);
+  }
+  .cmd:hover,
+  .cmd[aria-expanded='true'] {
+    border-color: var(--on-navy-muted);
+  }
+  .exit {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--on-navy-muted);
+  }
+
+  .out {
+    display: grid;
+    justify-items: center;
+  }
+  .record {
+    width: min(100%, 360px);
+    border: 1px solid var(--rule-navy);
+    border-left: 3px solid var(--amber);
+    border-radius: var(--r-md);
+    background: var(--navy-raised);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+    transition:
+      opacity 500ms var(--ease-out) 1200ms,
+      transform 500ms var(--ease-out) 1200ms;
+  }
+  .check:global(.will-reveal:not(.revealed)) .record {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  .rec-h {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 16px 8px;
+    border-bottom: 1px solid var(--rule-navy);
+    font-size: 12px;
+    color: var(--on-navy-muted);
+  }
+  .record dl {
+    margin: 0;
+    padding: 10px 16px 14px;
+  }
+  .record dl div {
+    display: grid;
+    grid-template-columns: 5ch 1fr;
+    gap: 12px;
+  }
+  .record dt {
+    color: var(--on-navy-muted);
+  }
+  .record dd {
+    margin: 0;
+    color: var(--on-navy);
+  }
+  .rec-src {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--on-navy-muted);
+  }
+  .rec-src code,
+  .note code {
+    font-family: var(--mono);
+  }
+
+  .note {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    column-gap: 14px;
+    max-width: 30rem;
+    font-size: 15px;
+    line-height: 24px;
+    color: var(--on-navy-muted);
+  }
+  .note strong {
+    font-weight: 600;
+    color: var(--on-navy);
+  }
+  .num {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--rule-navy);
+    border-radius: 50%;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1;
+    color: var(--on-navy);
+  }
+  .next {
+    grid-column: 2;
+    margin-top: 10px;
+  }
+  .next .tag {
+    margin-right: 6px;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .card,
-    .draw-rect {
-      transform: none;
-      transition: opacity 300ms var(--ease-out);
+    .draw,
+    .dot,
+    .record {
+      transition: none;
     }
-    [data-step='check'] .merge {
-      animation: none;
+  }
+
+  /* Desktop: the figure left, each note level with its part. */
+  @media (min-width: 900px) {
+    .check {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+      grid-template-areas:
+        'lines n1'
+        'node n2'
+        'out n3';
+      column-gap: clamp(40px, 6vw, 96px);
+      row-gap: 8px;
+      align-items: center;
+    }
+    .note {
+      align-self: center;
+    }
+    .node {
+      margin-top: 0;
     }
   }
 </style>

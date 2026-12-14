@@ -1,18 +1,28 @@
 ---
+// The hero: one point, on one panel. What Enodia does, the install
+// command, and the gate demo's real repository as a git graph that runs
+// past the panel's edge. The evidence (status history and timeline) is
+// the next section.
 import GitGraph from './GitGraph.astro';
 import CopyCommand from './CopyCommand.astro';
 import { metrics } from '../data/metrics';
-import { statusHead, statusBefore, statusAfter } from '../data/status';
-import { INSTALL_CMD, REPO, REPORT } from '../data/site';
+import { branchLog, snapshots } from '../data/gate';
+import { INSTALL_CMD } from '../data/site';
 
-const det = metrics.detection;
-const mem = metrics.memory;
+const logs = [
+  {
+    id: 'main',
+    ref: 'main',
+    note: 'agent/rename was fast-forwarded into main after the run.',
+  },
+  { id: 'rename', ref: 'agent/rename', note: 'Committed after the run.' },
+  { id: 'ctx', ref: 'agent/ctx', note: 'Committed after the run.' },
+] as const;
 ---
 
-<section class="hero" data-hero data-state="conflict" aria-labelledby="hero-title">
-  <div class="wrap grid">
-    <div class="copy-col">
-      <p class="label">From branch to merge</p>
+<section class="hero" id="top" data-hero data-state="conflict" aria-labelledby="hero-title">
+  <div class="panel" data-raw-scope>
+    <div class="copy">
       <h1 id="hero-title">
         <span class="l1">Parallel AI agents.</span>
         <span class="l2">Without the merge hell.</span>
@@ -21,163 +31,147 @@ const mem = metrics.memory;
         Enodia watches every coding agent you run, each in its own git worktree, and flags the moment their work starts
         to conflict, while they are still writing it. It runs locally, beside the tools you already use.
       </p>
-      <div class="actions">
-        <a class="btn btn-primary" href="#install">Install Enodia</a>
-        <a class="btn btn-secondary" href={REPO}>View on GitHub</a>
-      </div>
       <CopyCommand cmd={INSTALL_CMD} />
-      <p class="needs">Needs Go 1.24+ and git 2.38+. Homebrew is coming soon.</p>
+      <p class="needs">Needs Go 1.24+ and git 2.38+. <a href="#install">Install steps</a></p>
     </div>
 
     <div class="graph-col">
-      <div class="graph-box">
-        <GitGraph />
-        <button type="button" class="pause" data-pause hidden>
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-            <path class="i-pause" d="M3 2v8M9 2v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
-            <path class="i-play" d="M3.5 2l6 4-6 4z" fill="currentColor"></path>
-          </svg>
-          <span data-pause-text>Pause</span><span class="visually-hidden"> animation</span>
-        </button>
-        <p class="flag" aria-hidden="true">
-          <span class="flag-word">conflict</span>{'  '}ctx x rename{'  '}money.go{'  '}{metrics.firstDetection}s
-        </p>
-      </div>
+      <GitGraph />
+      <p class="flag" aria-hidden="true">
+        <span class="flag-word">conflict</span>{'  '}ctx x rename{'  '}money.go{'  '}{metrics.firstDetection}s
+      </p>
+      <button type="button" class="pause" data-pause hidden>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+          <path class="i-pause" d="M3 2v8M9 2v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
+          <path class="i-play" d="M3.5 2l6 4-6 4z" fill="currentColor"></path>
+        </svg>
+        <span data-pause-text>Pause</span><span class="visually-hidden"> animation</span>
+      </button>
     </div>
 
-    <div class="metrics-area">
-    <dl class="metrics">
-      <div>
-        <dt>edit to conflict flagged <span>{det.lo}–{det.hi} s, two-agent test</span></dt>
-        <dd>{det.shown}<small> s</small></dd>
-      </div>
-      <div>
-        <dt>daemon memory <span>{mem.lo}–{mem.hi} MB measured</span></dt>
-        <dd>{mem.shown}<small> MB</small></dd>
-      </div>
-      <div>
-        <dt>files Enodia edits <span>read-only by design</span></dt>
-        <dd>0</dd>
-      </div>
-    </dl>
-    <p class="source">Measured in the <a href={REPORT}>Phase 1 report</a>.</p>
-    </div>
-
-    <figure class="status">
-      <pre
-        tabindex="0"
-        role="region"
-        aria-label="enodia status output"
-        translate="no"
-        data-status><span class="ps" aria-hidden="true">$ </span><span class="cmdname">enodia status</span>
-{statusHead.join('\n')}
-<span class="swap"><span class="before" aria-hidden="true">{statusBefore.join('\n')}</span><span class="after"><span class="hit">{statusAfter.heading}
-  {statusAfter.line.type}  {statusAfter.line.file}  {statusAfter.line.pair}</span>
-{statusAfter.tail.join('\n')}</span></span></pre>
-      <figcaption>
-        Real output from a test run with two Claude Code agents: two reads of <code>enodia status</code>, 51 ms apart, as
-        both edited <code>money.go</code>. The animation swaps between them; screen readers get the second. Repository path
-        shortened.
-      </figcaption>
-    </figure>
+    {
+      logs.map((l) => (
+        <div class="raw" id={`log-${l.id}`} role="tooltip" hidden>
+          <p class="raw-cmd" aria-hidden="true">$ git log --oneline {l.ref}</p>
+          <pre translate="no">{branchLog[l.ref].join('\n')}</pre>
+          {l.id !== 'main' && (
+            <>
+              <p class="raw-sub">Snapshots Enodia took while it worked (no ref):</p>
+              <pre translate="no">{snapshots[l.ref].map((s) => `${s.at}  ${s.hash}`).join('\n')}</pre>
+            </>
+          )}
+          <p class="raw-note">{l.note}</p>
+        </div>
+      ))
+    }
   </div>
 </section>
 
-<script>
-  import '../scripts/hero';
-</script>
-
 <style>
   .hero {
-    padding-top: clamp(40px, 6vw, 72px);
-    padding-bottom: var(--section);
+    padding: 0 var(--inset);
+    /* The graph runs past the panel to the window's edge, never beyond. */
     overflow-x: clip;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'copy' 'graph' 'metrics' 'status';
-    row-gap: 32px;
+  .panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--rule-soft);
+    border-radius: var(--r-panel);
+    background: var(--surface);
+    padding: clamp(32px, 7vw, 96px) clamp(20px, 5.5vw, 80px) 0;
   }
-  .copy-col {
-    grid-area: copy;
+  .copy {
+    position: relative;
+    z-index: 2;
+    max-width: 34rem;
   }
-  .graph-col {
-    grid-area: graph;
-  }
-  .metrics-area {
-    grid-area: metrics;
-  }
-  .status {
-    grid-area: status;
-  }
-
   h1 {
-    margin-top: 24px;
-    font-size: clamp(38px, 9.6vw, 58px);
-    line-height: 1.04;
-    letter-spacing: -0.035em;
-    font-weight: 600;
+    font-size: clamp(42px, 11vw, 84px);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.038em;
+    color: var(--ink);
   }
   .l1,
   .l2 {
     display: block;
-    text-wrap: balance;
   }
   .l2 {
-    font-weight: 400;
-    color: var(--ink-muted);
+    font-weight: 600;
+    letter-spacing: -0.042em;
   }
   .sub {
-    margin-top: 24px;
-    max-width: 33em;
-    color: var(--ink-muted);
-  }
-  .needs {
-    margin-top: 10px;
-    font-size: 14px;
-    line-height: 20px;
+    max-width: 30rem;
+    margin-top: 28px;
+    font-size: 17px;
+    line-height: 28px;
     color: var(--ink-muted);
     text-wrap: pretty;
   }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 32px;
-    margin-bottom: 16px;
+  .copy :global([data-term]) {
+    margin-top: 36px;
+  }
+  .needs {
+    margin-top: 14px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  .needs a {
+    color: var(--ink);
+    text-underline-offset: 3px;
   }
 
-  /* Graph */
-  /* Small screens crop the graph to its lanes (bottom right of the view box). */
-  .graph-box {
+  .graph-col {
     position: relative;
+    min-height: 0;
+    /* Phones and tablets: under the text, bleeding past the panel's sides. */
     aspect-ratio: 10 / 9;
-    margin-inline: calc(-1 * var(--gutter));
+    margin: 8px calc(-1 * clamp(20px, 5.5vw, 80px) - var(--inset)) 0 calc(-1 * clamp(20px, 5.5vw, 80px));
+  }
+
+  /* The drawing fills its box; the box's shape decides the crop. */
+  .graph-col :global(.graph) {
+    position: absolute;
+    inset: 0;
   }
   .flag {
     position: absolute;
-    top: 4px;
-    left: var(--gutter);
+    top: 0;
+    left: clamp(20px, 5.5vw, 80px);
+    z-index: 2;
     padding: 6px 10px;
     border-left: 3px solid var(--amber);
     background: var(--surface);
     font-family: var(--mono);
     font-size: 12.5px;
     line-height: 20px;
+    font-variant-numeric: tabular-nums;
     white-space: pre;
     color: var(--ink);
-    box-shadow: 0 8px 24px rgb(26 34 56 / 0.06);
+    box-shadow: 0 0 0 1px var(--rule-soft);
     opacity: 0;
     transform: translateY(4px);
     transition:
       opacity 200ms var(--ease-out),
-      transform 300ms var(--ease-out);
+      transform 200ms var(--ease-out);
   }
+  [data-state='conflict'] .flag {
+    opacity: 1;
+    transform: none;
+  }
+  .flag-word {
+    font-weight: 600;
+    color: var(--amber-ink);
+  }
+
   .pause {
     position: absolute;
-    right: var(--gutter);
-    bottom: 8px;
+    right: calc(var(--inset) + 16px);
+    bottom: 16px;
+    z-index: 2;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -185,7 +179,7 @@ const mem = metrics.memory;
     padding: 0 12px;
     border: 1px solid var(--rule);
     border-radius: var(--r-pill);
-    background: rgb(245 244 241 / 0.9);
+    background: var(--surface);
     font-family: var(--mono);
     font-size: 12px;
     color: var(--ink-muted);
@@ -208,174 +202,40 @@ const mem = metrics.memory;
   .pause[data-paused] .i-play {
     display: inline;
   }
-  .flag-word {
-    color: var(--amber-ink);
-    font-weight: 600;
-  }
-  [data-state='conflict'] .flag {
-    opacity: 1;
-    transform: none;
-  }
 
-  /* Metrics */
-  .metrics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-top: 16px;
-  }
-  .metrics div {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: flex-end;
-    gap: 6px;
-    padding-top: 14px;
-    border-top: 1px solid var(--rule);
-  }
-  .metrics dd {
-    font-family: var(--mono);
-    font-size: clamp(26px, 4vw, 34px);
-    line-height: 1;
-    font-weight: 600;
-    letter-spacing: -0.03em;
-  }
-  .source {
-    margin-top: 12px;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--ink-muted);
-  }
-  .source a {
-    color: inherit;
-    text-underline-offset: 3px;
-  }
-  .metrics small {
-    font-size: 0.55em;
-    font-weight: 400;
-    letter-spacing: 0;
-  }
-  .metrics dt {
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--ink);
-  }
-  .metrics dt span {
-    display: block;
-    margin-top: 2px;
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--ink-muted);
-  }
-
-  /* Status output */
-  .status pre {
-    overflow-x: auto;
-    padding: 20px 0 4px 14px;
-    border-top: 1px solid var(--rule);
-    font-size: 12.5px;
-    line-height: 20px;
-    color: var(--ink);
-    scrollbar-width: thin;
-  }
-  .ps {
-    color: var(--ink-muted);
-    user-select: none;
-  }
-  .cmdname {
-    font-weight: 600;
-  }
-  .swap {
-    display: inline-grid;
-  }
-  .before,
-  .after {
-    grid-area: 1 / 1;
-    transition: opacity 200ms var(--ease-out);
-  }
-  .after {
-    opacity: 0;
-  }
-  [data-state='conflict'] .after {
-    opacity: 1;
-  }
-  [data-state='conflict'] .before {
-    opacity: 0;
-  }
-  .hit {
-    display: inline-block;
-    margin-left: -14px;
-    padding-left: 11px;
-    border-left: 3px solid var(--amber);
-  }
-  figcaption {
-    margin-top: 12px;
-    max-width: 40em;
-    font-size: 13px;
-    line-height: 20px;
-    color: var(--ink-muted);
-  }
-
-  @media (min-width: 640px) and (max-width: 1023px) {
-    .graph-box {
-      width: min(100% + 2 * var(--gutter), 620px);
-      margin-left: auto;
-      margin-right: calc(-1 * var(--gutter));
-    }
-    .flag {
-      left: 0;
+  @media (min-width: 640px) {
+    .graph-col {
+      aspect-ratio: 4 / 3;
     }
   }
 
+  /* Desktop: a narrow text column; the graph fills the rest of the panel
+     and runs past its right edge to the window's. */
   @media (min-width: 1024px) {
-    h1 {
-      font-size: clamp(44px, 4.6vw, 58px);
+    .panel {
+      min-height: min(760px, calc(100svh - 88px));
+      padding-bottom: clamp(48px, 6vw, 88px);
     }
-    .grid {
-      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-      grid-template-areas:
-        'copy graph'
-        'metrics graph'
-        'status graph';
-      grid-template-rows: auto auto 1fr;
-      column-gap: 32px;
-      row-gap: 40px;
+    .copy {
+      max-width: 38.5rem;
     }
     .graph-col {
-      position: relative;
-      align-self: start;
-      /* Bleed to the window's right edge. */
-      margin-right: calc(-1 * var(--gutter) - max(0px, (100vw - var(--max) - 2 * var(--gutter)) / 2));
-      margin-top: -32px;
-    }
-    .graph-box {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 44%;
+      right: calc(-1 * var(--inset) - 1px);
       aspect-ratio: auto;
-      margin: 0 0 0 -48px;
-    }
-    /* Desktop shows the whole drawing: its own aspect ratio sets the height. */
-    .graph-box :global(.graph) {
-      height: auto;
-    }
-    .graph-box :global(.layer:not(.live)) {
-      height: auto;
+      margin: 0;
     }
     .flag {
-      top: 8px;
-      left: 48px;
-    }
-    .pause {
-      top: 8px;
-      bottom: auto;
-      right: max(var(--gutter), calc((100vw - var(--max)) / 2 - 8px));
-    }
-    .metrics {
-      margin-top: 8px;
-    }
-  }
-  /* Too narrow for the flag line and the button side by side. */
-  @media (min-width: 1024px) and (max-width: 1119px) {
-    .pause {
-      top: 52px;
+      top: 40px;
+      left: auto;
+      right: calc(var(--inset) + 32px);
     }
   }
 </style>
+
+<script>
+  import '../scripts/hero';
+</script>

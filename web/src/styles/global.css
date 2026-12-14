@@ -23,6 +23,12 @@
   --r-code: 8px;
   --r-card: 16px;
   --r-pill: 999px;
+  --r-md: 10px;
+  /* Sections are panels inset from the window's edge, on the paper. */
+  --r-panel: clamp(18px, 2.4vw, 24px);
+  --inset: clamp(8px, 2.6vw, 40px);
+  --rule-soft: rgb(26 34 56 / 0.08);
+  --panel-gap: clamp(8px, 1.6vw, 16px);
 
   --max: 1120px;
   --gutter: clamp(20px, 4vw, 32px);
@@ -42,7 +48,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scroll-behavior: smooth;
-  scroll-padding-top: 88px;
+  scroll-padding-top: 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -300,4 +306,54 @@ section {
 .defer {
   content-visibility: auto;
   contain-intrinsic-size: auto 1000px;
+}
+
+/* Raw data on demand: a branch's log, merge-tree's output. Shown on
+ point, keyboard focus or tap (see ui.ts), positioned by script. */
+.raw {
+  position: absolute;
+  z-index: 5;
+  width: max-content;
+  max-width: min(400px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--navy);
+  color: var(--on-navy);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 12px 32px rgb(20 26 43 / 0.18);
+  pointer-events: none;
+}
+.raw[hidden] {
+  display: none;
+}
+.raw pre {
+  margin: 4px 0 0;
+  font: inherit;
+  /* Wraps only on narrow screens, never past the panel's edge. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.raw-cmd,
+.raw-sub,
+.raw-note {
+  color: var(--on-navy-muted);
+}
+.raw-sub {
+  margin-top: 10px;
+}
+.raw-note {
+  margin-top: 10px;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.raw-wide {
+  max-width: min(560px, calc(100vw - 24px));
+}
+.raw pre.soft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

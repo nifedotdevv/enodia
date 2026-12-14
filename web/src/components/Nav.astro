@@ -1,4 +1,6 @@
 ---
+// A plain line above the panels: the name, three links and GitHub. It
+// scrolls away with the page; every section is one link away.
 import Mark from './Mark.astro';
 import { REPO } from '../data/site';
 ---
@@ -10,78 +12,62 @@ import { REPO } from '../data/site';
       <li><a href="#how">How it works</a></li>
       <li><a href="#install">Install</a></li>
       <li><a href="#faq">FAQ</a></li>
+      <li class="gh"><a href={REPO}>GitHub</a></li>
     </ul>
-    <a class="btn btn-secondary gh" href={REPO}>GitHub</a>
   </nav>
 </header>
 
 <style>
   .bar {
-    position: sticky;
-    top: 12px;
-    z-index: 50;
-    padding-inline: 12px;
+    padding: 0 var(--inset);
   }
   .nav {
     display: flex;
     align-items: center;
-    gap: 8px;
-    max-width: 760px;
-    margin: 12px auto 0;
-    padding: 6px 6px 6px 18px;
-    border: 1px solid var(--rule);
-    border-radius: var(--r-pill);
-    background: rgb(245 244 241 / 0.94);
-    box-shadow: 0 8px 24px rgb(26 34 56 / 0.06);
+    gap: 16px;
+    min-height: 64px;
+    padding: 0 clamp(12px, 5.5vw, 80px);
   }
   .brand {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-right: auto;
     min-height: 44px;
+    margin-right: auto;
     font-weight: 600;
     font-size: 18px;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
+    color: var(--ink);
     text-decoration: none;
   }
   ul {
     display: flex;
-    gap: 2px;
+    gap: clamp(4px, 2vw, 28px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   ul a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    padding: 0 12px;
-    border-radius: var(--r-pill);
+    padding: 0 4px;
     font-size: 15px;
+    color: var(--ink-muted);
     text-decoration: none;
-    color: var(--ink);
-    transition: background-color 160ms var(--ease-out);
+    transition: color 160ms var(--ease-out);
   }
   ul a:hover {
-    background: var(--tint);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
-  .gh {
-    min-height: 44px;
-  }
-  /* Phones keep every section link; GitHub is one tap away in the hero. */
-  @media (max-width: 560px) {
-    .nav {
-      padding-right: 8px;
-    }
+  @media (max-width: 420px) {
     .gh {
       display: none;
     }
     ul a {
-      padding: 0 8px;
       font-size: 14px;
-    }
-  }
-  @media (max-width: 359px) {
-    .brand span:not(.visually-hidden) {
-      display: none;
     }
   }
 </style>

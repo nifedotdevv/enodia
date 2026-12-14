@@ -1,0 +1,327 @@
+---
+// The evidence for the hero's claim, from the gate demo's own logs: three
+// reads of `enodia status` 305 ms apart, fanned like a stack of printouts
+// with the newest in front, and the run's timeline as a staircase. Every
+// time below is from the logs; every delta is computed from them, and the
+// build fails if the first one disagrees with the Phase 1 report.
+import { statusHistory, moments, firstCheck } from '../data/gate';
+import { metrics } from '../data/metrics';
+import { REPORT } from '../data/site';
+
+const sec = (hms: string) => {
+  const [h, m, s] = hms.split(':').map(Number);
+  return h * 3600 + m * 60 + s;
+};
+const t0 = sec(moments.firstEdit.at);
+const since = (at: string) => (sec(at) - t0).toFixed(2);
+
+const flagged = since(moments.flagged.at);
+if (flagged !== metrics.firstDetection.toFixed(2)) {
+  throw new Error(`TestRun: the log says ${flagged} s to the first flag, the report ${metrics.firstDetection} s`);
+}
+const gap = (sec(moments.firstEdit.at) - sec(moments.firstEdit.otherAt)).toFixed(2);
+const det = metrics.detection;
+
+const steps = [
+  {
+    t: since(moments.firstEdit.at),
+    at: moments.firstEdit.at,
+    text: `agent/ctx edits money.go, ${gap}\u00a0s after agent/rename did.`,
+  },
+  { t: flagged, at: moments.flagged.at, text: 'Conflict flagged: money.go, content.', alert: true },
+  {
+    t: since(moments.allFive.at),
+    at: moments.allFive.at,
+    text: `The fifth conflicting file is flagged. Each took ${det.lo} to ${det.hi}\u00a0s from its edit.`,
+  },
+  {
+    t: since(moments.onMain.at),
+    at: moments.onMain.at,
+    text: `agent/rename has landed on main. ${metrics.vsMain}\u00a0s after the merge, the five read agent/ctx vs\u00a0main.`,
+  },
+];
+
+const ghosts = statusHistory.slice(0, -1);
+const front = statusHistory[statusHistory.length - 1];
+// The front read: everything up to the conflict lines, the conflict, the rest.
+const ci = front.lines.findIndex((l) => l.startsWith('Conflicts ('));
+const head = front.lines.slice(0, ci);
+const conflictHeading = front.lines[ci];
+const conflictLine = front.lines[ci + 1];
+const tail = front.lines.slice(ci + 2);
+---
+
+<section class="run defer" aria-labelledby="run-title">
+  <div class="panel" data-raw-scope>
+    <h2 class="title" id="run-title">
+      <span class="l1">Two agents changed the same function at once.</span>
+      <span class="l2">Enodia flagged it {metrics.firstDetection}&nbsp;s later.</span>
+    </h2>
+    <p class="lede">
+      A real run: two headless Claude Code sessions, each in its own worktree. One renamed <code>FormatPrice</code>, the
+      other added a parameter to it.
+    </p>
+
+    <div class="grid">
+      <div class="stack" data-reveal>
+        <p class="visually-hidden">
+          Three reads of enodia status. At {ghosts[0].at}: {ghosts[0].note} At {ghosts[1].at}: {ghosts[1].note} At
+          {front.at}, shown below: {front.note}
+        </p>
+        {
+          ghosts.map((g, i) => (
+            <div class={`card ghost ghost-${ghosts.length - i}`} aria-hidden="true">
+              <p class="read">read {g.at}</p>
+              <pre>{g.lines.join('\n')}</pre>
+            </div>
+          ))
+        }
+        <div class="card front">
+          <p class="read">read {front.at}</p>
+          <pre
+            tabindex="0"
+            role="region"
+            aria-label={`enodia status, read at ${front.at}`}
+            translate="no"><span class="ps" aria-hidden="true">$ </span>enodia status
+{head.join('\n')}
+<span class="hit">{conflictHeading}<button type="button" class="line" data-raw="raw-merge" aria-describedby="raw-merge" aria-expanded="false">{conflictLine}</button></span>{tail.join('\n')}</pre>
+        </div>
+      </div>
+
+      <ol class="steps" role="list">
+        {
+          steps.map((s, i) => (
+            <li class:list={['step', { alert: s.alert }]} style={`--i:${i}`}>
+              <p class="t">
+                t+{s.t}<small> s</small>
+              </p>
+              <p class="at">{s.at}</p>
+              <p class="what">{s.text}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+
+    <p class="source">
+      Times from the run’s logs, 13 Dec 2026. How it was run, and every number: <a href={REPORT}>Phase 1 report</a>.
+    </p>
+
+    <div class="raw raw-wide" id="raw-merge" role="tooltip" hidden>
+      <p class="raw-cmd" aria-hidden="true">$ {firstCheck.command}</p>
+      <pre translate="no">{firstCheck.output.join('\n')}</pre>
+      <p class="raw-sub">exit {firstCheck.exit}; money.go in the tree it wrote:</p>
+      <pre class="soft" translate="no">{firstCheck.hunk.join('\n')}</pre>
+    </div>
+  </div>
+</section>
+
+<style>
+  .run {
+    padding: var(--panel-gap) var(--inset) 0;
+  }
+  .panel {
+    position: relative;
+    border: 1px solid var(--rule-soft);
+    border-radius: var(--r-panel);
+    background: var(--surface);
+    padding: clamp(32px, 7vw, 96px) clamp(20px, 5.5vw, 80px);
+  }
+  .title {
+    max-width: 44rem;
+    font-size: clamp(30px, 5.2vw, 52px);
+    font-weight: 400;
+    line-height: 1.06;
+    letter-spacing: -0.032em;
+  }
+  .l1,
+  .l2 {
+    display: block;
+  }
+  .l2 {
+    font-weight: 600;
+  }
+  .lede {
+    max-width: 34rem;
+    margin-top: 20px;
+    color: var(--ink-muted);
+    text-wrap: pretty;
+  }
+  .lede code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+  }
+  .grid {
+    display: grid;
+    /* One column that never grows to the status text; the card scrolls. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 56px;
+    margin-top: clamp(48px, 7vw, 88px);
+  }
+
+  /* Status history: earlier reads fan out behind the newest. */
+  .stack {
+    position: relative;
+    padding: 64px 0 0 0;
+  }
+  .card {
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    background: var(--paper);
+  }
+  .card pre {
+    margin: 0;
+    padding: 4px 18px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .read {
+    padding: 10px 18px 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+  }
+  .front {
+    position: relative;
+    z-index: 3;
+    background: var(--surface);
+  }
+  .ghost {
+    position: absolute;
+    inset: 64px 0 0;
+    overflow: hidden;
+    color: var(--ink-muted);
+    transform-origin: 50% 100%;
+    transition:
+      transform 700ms var(--ease-out),
+      opacity 700ms var(--ease-out);
+  }
+  .ghost-1 {
+    z-index: 2;
+    transform: translateY(-30px) rotate(-0.8deg) scale(0.985);
+  }
+  .ghost-2 {
+    z-index: 1;
+    transform: translateY(-60px) rotate(-1.6deg) scale(0.97);
+    transition-delay: 140ms;
+  }
+  /* Earlier reads: the time stays legible, the output fades with age. */
+  .ghost pre {
+    color: var(--ink-muted);
+  }
+  .ghost-1 pre {
+    opacity: 0.5;
+  }
+  .ghost-2 pre {
+    opacity: 0.28;
+  }
+  .ghost-2 {
+    border-color: var(--rule-soft);
+  }
+  /* Before the stack scrolls into view, the earlier reads sit squarely
+     behind the newest; then they fan out (only with motion allowed). */
+  .stack:global(.will-reveal:not(.revealed)) .ghost {
+    opacity: 0;
+    transform: none;
+  }
+  .ps {
+    color: var(--ink-muted);
+  }
+  .hit {
+    display: block;
+    margin: 0 -18px;
+    padding: 0 15px;
+    border-left: 3px solid var(--amber);
+    background: rgb(242 162 44 / 0.1);
+  }
+  .line {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    white-space: pre;
+    cursor: help;
+    text-decoration: underline dotted rgb(26 34 56 / 0.45);
+    text-underline-offset: 4px;
+  }
+
+  /* The timeline: one moment per step, stepping down and right. */
+  .steps {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: none;
+  }
+  .step {
+    width: min(100% - 3 * var(--stair, 16px), 22rem);
+    margin-left: calc(var(--i) * var(--stair, 16px));
+    padding: 14px 18px 16px;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    background: var(--surface);
+  }
+  .step.alert {
+    border-left: 3px solid var(--amber);
+  }
+  .t {
+    font-family: var(--mono);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 32px;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .t small {
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--ink-muted);
+  }
+  .at {
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+  }
+  .what {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .source {
+    margin-top: 48px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  .source a {
+    color: var(--ink);
+    text-underline-offset: 3px;
+  }
+
+  @media (min-width: 1024px) {
+    .grid {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      align-items: start;
+      gap: clamp(40px, 5vw, 72px);
+    }
+    .steps {
+      --stair: 36px;
+      margin-top: 64px;
+    }
+  }
+</style>

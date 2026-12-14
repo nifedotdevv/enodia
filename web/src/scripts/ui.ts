@@ -110,28 +110,114 @@ for (const list of document.querySelectorAll<HTMLElement>('[role="tablist"]')) {
   select(Math.max(0, tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true')), false);
 }
 
-// How it works: the open step highlights its part of the picture.
-const steps = document.querySelector<HTMLElement>('[data-steps]');
-const picture = document.querySelector<HTMLElement>('[data-picture]');
-if (steps && picture) {
-  const sync = () => {
-    const open = steps.querySelector<HTMLDetailsElement>('details[open]');
-    picture.dataset.step = open?.dataset.step ?? 'none';
-  };
-  steps.addEventListener('toggle', sync, true);
-  sync();
-
-  // Draw the lines once, when the picture first scrolls into view.
-  if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-    picture.classList.add('will-draw');
-    new IntersectionObserver(
-      (entries, observer) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          picture.classList.add('drawn');
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.2 },
-    ).observe(picture);
+// Figures that play once when they first scroll into view (the status
+// history fanning out, How it works' check). Without JS or with reduced
+// motion they simply show their final state.
+const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
+if (reveals.length && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        e.target.classList.add('revealed');
+        observer.unobserve(e.target);
+      }
+    },
+    { threshold: 0.25 },
+  );
+  for (const el of reveals) {
+    el.classList.add('will-reveal');
+    observer.observe(el);
   }
 }
+
+// Raw data on demand. An element with data-raw="<id>" (a lane of the git
+// graph, a status line, the merge-tree node) shows the panel with that id:
+// while a mouse points at it (next to the pointer), while it has keyboard
+// focus (next to it), and pinned after a tap, click, Enter or Space until
+// Escape or a tap elsewhere. The panel is also the trigger's accessible
+// description, so screen readers get it without opening anything.
+type Open = { trigger: Element; panel: HTMLElement; pinned: boolean };
+let open: Open | null = null;
+
+function rawPoint(trigger: Element): { x: number; y: number } {
+  const ax = (trigger as HTMLElement).dataset.ax;
+  if (trigger instanceof SVGGraphicsElement && ax !== undefined) {
+    const svg = trigger.ownerSVGElement!;
+    const p = svg.createSVGPoint();
+    p.x = Number(ax);
+    p.y = Number((trigger as unknown as HTMLElement).dataset.ay);
+    const q = p.matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }
+  const r = trigger.getBoundingClientRect();
+  return { x: r.left + Math.min(24, r.width / 2), y: r.bottom - 6 };
+}
+
+function showRaw(trigger: Element, pinned: boolean, at?: { x: number; y: number }) {
+  const panel = document.getElementById((trigger as HTMLElement).dataset.raw ?? '');
+  const scope = trigger.closest<HTMLElement>('[data-raw-scope]');
+  if (!panel || !scope) return;
+  if (open && open.panel !== panel) hideRaw();
+  panel.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  open = { trigger, panel, pinned };
+
+  // Below and right of the point, kept inside the window.
+  const { x, y } = at ?? rawPoint(trigger);
+  const s = scope.getBoundingClientRect();
+  const w = panel.offsetWidth;
+  const h = panel.offsetHeight;
+  const vw = document.documentElement.clientWidth;
+  let left = Math.min(x + 14, vw - w - 12);
+  left = Math.max(12, left);
+  let top = y + 14;
+  if (top + h > innerHeight - 8 && y - 14 - h > 8) top = y - 14 - h;
+  panel.style.left = `${Math.round(left - s.left)}px`;
+  panel.style.top = `${Math.round(top - s.top)}px`;
+}
+
+function hideRaw() {
+  if (!open) return;
+  open.panel.hidden = true;
+  open.trigger.setAttribute('aria-expanded', 'false');
+  open = null;
+}
+
+for (const t of document.querySelectorAll<HTMLElement | SVGElement>('[data-raw]')) {
+  const mine = () => open?.trigger === t;
+  t.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse' && !open?.pinned) showRaw(t, false, { x: e.clientX, y: e.clientY });
+  });
+  t.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse' && mine() && !open!.pinned) showRaw(t, false, { x: e.clientX, y: e.clientY });
+  });
+  t.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && mine() && !open!.pinned) hideRaw();
+  });
+  t.addEventListener('focus', () => {
+    if (t.matches(':focus-visible') && !mine()) showRaw(t, false);
+  });
+  t.addEventListener('blur', () => {
+    if (mine()) hideRaw();
+  });
+  t.addEventListener('click', (e) => {
+    if (mine() && open!.pinned) hideRaw();
+    else showRaw(t, true, e.detail ? { x: e.clientX, y: e.clientY } : undefined);
+  });
+  // An SVG lane is a button by role: give it a button's keys.
+  if (!(t instanceof HTMLButtonElement)) {
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (mine() && open!.pinned) hideRaw();
+      else showRaw(t, true);
+    });
+  }
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hideRaw();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (open?.pinned && !open.trigger.contains(e.target as Node) && !open.panel.contains(e.target as Node)) hideRaw();
+});
