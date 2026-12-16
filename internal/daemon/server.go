@@ -309,9 +309,13 @@ func (s *server) handleConn(conn *net.UnixConn) {
 		if err != nil {
 			return // closed, idle, or a last line without a newline
 		}
+		start := time.Now()
 		resp := s.handle(line)
 		if !s.write(conn, resp) {
 			return
+		}
+		if resp.Type == TypeCheckEdit {
+			s.store.hooks.record(time.Since(start))
 		}
 		if resp.Type == TypeShutdown && resp.OK {
 			keep = true
@@ -357,6 +361,13 @@ func (s *server) handle(line []byte) Response {
 	case TypeStatus:
 		st := s.store.status(time.Now())
 		resp.Status = &st
+	case TypeCheckEdit:
+		if req.CheckEdit == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "check_edit request has no \"check_edit\" field"}
+			return resp
+		}
+		ans := s.store.checkEdit(*req.CheckEdit)
+		resp.CheckEdit = &ans
 	case TypeShutdown:
 	default:
 		resp.Error = &Error{Code: CodeUnknownType, Message: fmt.Sprintf("unknown request type %q", req.Type)}

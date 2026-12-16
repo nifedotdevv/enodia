@@ -103,6 +103,19 @@ func (c *Client) Status() (Status, error) {
 	return *resp.Status, nil
 }
 
+// CheckEdit asks, for a hook, which agent is calling and what is known
+// about its file.
+func (c *Client) CheckEdit(req CheckEditRequest) (CheckEdit, error) {
+	resp, err := c.Do(Request{Type: TypeCheckEdit, CheckEdit: &req})
+	if err != nil {
+		return CheckEdit{}, err
+	}
+	if resp.CheckEdit == nil {
+		return CheckEdit{}, errors.New("check_edit response has no check_edit")
+	}
+	return *resp.CheckEdit, nil
+}
+
 // Shutdown asks the daemon to stop and waits, up to wait, until it has:
 // the daemon closes this connection only after removing its socket and
 // releasing its lock.
