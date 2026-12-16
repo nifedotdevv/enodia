@@ -184,8 +184,9 @@ type DaemonStatus struct {
 }
 
 // HookStats counts check_edit requests and times the daemon's answers:
-// from reading a request to writing its answer, over the most recent
-// requests (at most hookWindow of them).
+// from reading a request to having its answer ready to send, over the
+// most recent requests (at most hookWindow of them). A call is counted
+// before its answer is sent.
 type HookStats struct {
 	Calls int64   `json:"calls"` // since the daemon started
 	P50Ms float64 `json:"p50_ms"`

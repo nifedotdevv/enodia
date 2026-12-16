@@ -311,11 +311,17 @@ func (s *server) handleConn(conn *net.UnixConn) {
 		}
 		start := time.Now()
 		resp := s.handle(line)
-		if !s.write(conn, resp) {
+		data, ok := s.encode(resp)
+		if !ok {
 			return
 		}
 		if resp.Type == TypeCheckEdit {
+			// Counted before the answer goes out, so a client that has
+			// its answer always finds the call in status.
 			s.store.hooks.record(time.Since(start))
+		}
+		if !s.send(conn, data) {
+			return
 		}
 		if resp.Type == TypeShutdown && resp.OK {
 			keep = true
@@ -326,13 +332,23 @@ func (s *server) handleConn(conn *net.UnixConn) {
 }
 
 func (s *server) write(conn net.Conn, resp Response) bool {
+	data, ok := s.encode(resp)
+	return ok && s.send(conn, data)
+}
+
+// encode returns resp as one line.
+func (s *server) encode(resp Response) ([]byte, bool) {
 	data, err := json.Marshal(resp)
 	if err != nil {
 		s.log.Printf("encoding a response: %v", err)
-		return false
+		return nil, false
 	}
+	return append(data, '\n'), true
+}
+
+func (s *server) send(conn net.Conn, line []byte) bool {
 	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	_, err = conn.Write(append(data, '\n'))
+	_, err := conn.Write(line)
 	return err == nil
 }
 
