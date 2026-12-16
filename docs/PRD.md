@@ -59,7 +59,7 @@ V1 ships six features that together stop two to five local agents from colliding
 | 2 | Work claiming | Marks a file or function as owned by the agent that first changes it; agents can also claim explicitly | Claims sync across worktrees through git refs; a second agent touching a claimed file is flagged |
 | 3 | Early conflict detection | Test-merges every pair of live branches, and each branch against the base branch once the base has moved on, in the background with `git merge-tree` | Overlapping hunks and textual conflicts are reported before either branch is merged, including conflicts with work already merged into the base |
 | 4 | Breaking change alerts | Detects changes to exported functions and types and finds callers on other branches | An agent whose code calls a changed signature is warned within one check cycle |
-| 5 | In-context warnings | Delivers each warning into the agent's context through harness hooks, just before an edit | In Claude Code, a warning appears in the agent's context before the conflicting edit runs |
+| 5 | In-context warnings | Delivers each warning into the agent's context through harness hooks, when it reads a file and before it edits it | In Claude Code, a warning reaches the agent's context with its Read of the file, before it edits; an edit into a confirmed conflict it hasn't been told about is blocked once |
 | 6 | Status view | `enodia status` lists agents, branches, claims and open conflicts, updating live | One command shows the full picture for up to 5 agents |
 
 Agents can also reach Enodia directly through an MCP server with tools such as `claim`, `who_owns`, `peers` and `report_done`.
@@ -166,7 +166,7 @@ Enodia stays off the critical path. Hooks answer from memory, heavy work runs in
 - **Merge checks touch no working folder.** `git merge-tree --write-tree` (Git 2.38 or later) computes merges inside git's object store; leftover objects are cleared by normal `git gc`.
 - **Local only.** The socket is readable only by the user's account. There is no network listener and no telemetry by default.
 - **Facts, not free text, between agents.** Enodia builds every warning from structured data (agent, branch, file, symbol, time). It never pastes one agent's messages or commit text into another agent's context, which closes a prompt-injection path. In one study, free-form agent chat let planted malicious messages reach 19 of 20 benign workers ([Xue 2026](https://doi.org/10.48550/arXiv.2610.06481)).
-- **Blocking is opt-in.** By default Enodia only warns. It blocks edits only if the user turns enforcement on.
+- **Blocking is a one-time safety net.** By default Enodia blocks at most one edit per confirmed conflict (merge-tree reports it and a re-check shows it is current), and only when the agent hasn't been told about it; an overlap that merges cleanly is never blocked. `git config enodia.enforce off` turns blocking off. Blocking writes to claimed files is an opt-in later feature.
 - **Optional signed events.** Claim records can be signed, so the log shows which agent wrote what.
 
 ## How tools like this work
@@ -226,11 +226,11 @@ Each phase ends with a demo that must work before the next phase starts; dates a
 ```mermaid
 flowchart LR
     P1["1 · Watch<br/>Branch watcher<br/>Overlap detection<br/>enodia status<br/>2 local agents"]
-    P2["2 · Coordinate<br/>Claims in git refs<br/>MCP server<br/>Claude Code hooks<br/>In-context warnings"]
-    P3["3 · Prove<br/>Speculative merge<br/>Breaking changes<br/>Subagent mode<br/>Benchmark runs"]
+    P2["2 · Coordinate<br/>Claims in git refs<br/>MCP server<br/>Claude Code hooks<br/>In-context warnings<br/>Subagent mode"]
+    P3["3 · Prove<br/>Speculative merge<br/>Breaking changes<br/>Benchmark runs"]
     P4["4 · Grow<br/>Planner<br/>Opt-in enforcement<br/>More harnesses<br/>Team dashboard"]
     P1 -- "Gate: conflict flagged before merge" --> P2
-    P2 -- "Gate: warning lands before the edit" --> P3
+    P2 -- "Gate: subagents act on warnings" --> P3
     P3 -- "Gate: beats the baseline on public benchmarks" --> P4
 ```
 
@@ -243,7 +243,7 @@ Phase 1 alone is a launchable demo: two agents, one about to break the other's w
 | Risk | Why it matters | Mitigation |
 | --- | --- | --- |
 | Hook support differs by harness | In-context warnings depend on hooks that can add context before an edit | Start with Claude Code; fall back to MCP plus an instruction file elsewhere |
-| Agents ignore warnings | Research shows agents often fail to act on what they are told | Make warnings short and specific; add opt-in blocking |
+| Agents ignore warnings | Research shows agents often fail to act on what they are told | Make warnings short and specific; block a confirmed conflict once; count edits made after a warning |
 | Scaling past a few agents | Every study saw results drop beyond two to four agents | Design for 2 to 5 agents first; measure before promising more |
 | Cost of pairwise merge checks | Checks grow with the square of the number of branches | Check only branches whose changed files overlap |
 | Harness vendors build it in | A harness could add native coordination | Stay harness-neutral; coordinate across different harnesses |
@@ -251,7 +251,7 @@ Phase 1 alone is a launchable demo: two agents, one about to break the other's w
 
 **Open questions**
 
-- [ ] Which harnesses' hooks can add context before an edit, and do they fire inside subagents with a subagent ID?
+- [x] Which harnesses' hooks can add context before an edit, and do they fire inside subagents with a subagent ID? Claude Code: only through an earlier tool call such as the Read, and yes ([hooks spike](research/claude-code-hooks.md)).
 - [ ] How often should the daemon check, and what latency feels instant to an agent?
 - [ ] Function-level or file-level claims in v1?
 - [ ] Which languages does tree-sitter support at launch (Go, TypeScript, Python)?
