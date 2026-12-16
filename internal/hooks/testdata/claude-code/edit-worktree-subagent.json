@@ -1,0 +1,16 @@
+{
+  "session_id": "0f88d8cf-d706-4813-a8d0-db5fc8974814",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/0f88d8cf-d706-4813-a8d0-db5fc8974814.jsonl",
+  "cwd": "/home/user/enodia-spike/repo/.claude/worktrees/agent-a63d0f083f7c624f3",
+  "agent_id": "a63d0f083f7c624f3",
+  "agent_type": "spike-isolated",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/home/user/enodia-spike/repo/.claude/worktrees/agent-a63d0f083f7c624f3/shared.txt",
+    "old_string": "line 4",
+    "new_string": "line 4 by agent 2",
+    "replace_all": false
+  },
+  "tool_use_id": "toolu_01QPispsLn7gfrwDDGeH1vrm"
+}

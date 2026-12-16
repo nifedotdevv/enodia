@@ -1,0 +1,22 @@
+{
+  "session_id": "590d90c2-e71c-410a-9b12-569ab80ac354",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/590d90c2-e71c-410a-9b12-569ab80ac354.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "prompt_id": "d35b4eea-c9e6-482e-9455-ebea6c2e050c",
+  "permission_mode": "acceptEdits",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-sonnet-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "NotebookEdit",
+  "tool_input": {
+    "notebook_path": "/home/user/enodia-spike/repo/notes/n.ipynb",
+    "cell_id": "c1",
+    "new_source": "print(\"edited\")"
+  },
+  "tool_use_id": "toolu_01MXmPHejvoUG4pjRUqd3kq3"
+}

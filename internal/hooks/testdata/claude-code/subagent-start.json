@@ -1,0 +1,9 @@
+{
+  "session_id": "0f88d8cf-d706-4813-a8d0-db5fc8974814",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/0f88d8cf-d706-4813-a8d0-db5fc8974814.jsonl",
+  "cwd": "/home/user/enodia-spike/repo/.claude/worktrees/agent-afed1de0951a9b0d7",
+  "prompt_id": "0efa7e93-ff1c-44f3-a706-85feb8e6eaca",
+  "agent_id": "afed1de0951a9b0d7",
+  "agent_type": "spike-isolated",
+  "hook_event_name": "SubagentStart"
+}

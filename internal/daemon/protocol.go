@@ -24,6 +24,9 @@ const (
 	TypePing     = "ping"     // is the daemon up, and which one
 	TypeStatus   = "status"   // agents, overlaps, conflicts and daemon health
 	TypeShutdown = "shutdown" // stop; the connection closes once the daemon has stopped
+	// TypeCheckEdit asks, for a hook, which agent is calling and what is
+	// known about the file it is about to read or edit.
+	TypeCheckEdit = "check_edit"
 )
 
 // Request is one line from a client.
@@ -31,17 +34,20 @@ type Request struct {
 	V    int    `json:"v"`            // protocol version the client speaks
 	ID   string `json:"id,omitempty"` // echoed in the response
 	Type string `json:"type"`
+
+	CheckEdit *CheckEditRequest `json:"check_edit,omitempty"`
 }
 
 // Response is one line from the daemon.
 type Response struct {
-	V      int     `json:"v"`
-	ID     string  `json:"id,omitempty"`
-	Type   string  `json:"type"`
-	OK     bool    `json:"ok"`
-	Error  *Error  `json:"error,omitempty"`
-	Ping   *Ping   `json:"ping,omitempty"`
-	Status *Status `json:"status,omitempty"`
+	V         int        `json:"v"`
+	ID        string     `json:"id,omitempty"`
+	Type      string     `json:"type"`
+	OK        bool       `json:"ok"`
+	Error     *Error     `json:"error,omitempty"`
+	Ping      *Ping      `json:"ping,omitempty"`
+	Status    *Status    `json:"status,omitempty"`
+	CheckEdit *CheckEdit `json:"check_edit,omitempty"`
 }
 
 // Error codes.
@@ -67,6 +73,47 @@ type Ping struct {
 	Repo     string    `json:"repo"`
 	Started  time.Time `json:"started"`
 	Ready    bool      `json:"ready"` // first snapshots and their merge checks are done
+}
+
+// CheckEditRequest is one hook call: who is calling, from where, and the
+// file. The hook sends paths absolute, with symlinks resolved as far as
+// they exist. The harness's IDs are kept for later steps (who has been
+// told what, subagents); this step answers from Cwd and Path.
+type CheckEditRequest struct {
+	Harness   string `json:"harness"`               // "claude-code"
+	Event     string `json:"event,omitempty"`       // the harness's event, e.g. PreToolUse
+	Tool      string `json:"tool,omitempty"`        // e.g. Read, Edit, Write
+	ToolUseID string `json:"tool_use_id,omitempty"` // the harness's ID for this tool call
+	SessionID string `json:"session_id,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"` // the harness's subagent ID; empty in the main thread
+	AgentType string `json:"agent_type,omitempty"`
+	Cwd       string `json:"cwd"`
+	Path      string `json:"path,omitempty"` // empty for a tool with no file
+}
+
+// CheckEdit is the daemon's answer to a check_edit request: facts from
+// memory, never text to show as is.
+type CheckEdit struct {
+	// Ready is false while the first snapshots and merge checks are
+	// running: facts may be missing.
+	Ready bool `json:"ready"`
+	// Agent is the agent whose worktree holds the caller's cwd; absent
+	// when no agent's does (for example the main checkout on the base).
+	Agent *AgentRef `json:"agent,omitempty"`
+	// File is the path relative to the worktree holding it,
+	// slash-separated; absent when the path is outside every worktree
+	// the daemon knows.
+	File      string           `json:"file,omitempty"`
+	Changes   []AgentChange    `json:"changes"`   // every agent changing File, the caller's agent included, sorted by name
+	Conflicts []ConflictStatus `json:"conflicts"` // every conflict in File, sorted by agents
+}
+
+// AgentChange is one agent's change to a file.
+type AgentChange struct {
+	Agent   AgentRef `json:"agent"`
+	Kind    string   `json:"kind"`               // A, M, D or R
+	Path    string   `json:"path"`               // the file's path in the agent's work
+	OldPath string   `json:"old_path,omitempty"` // renames only
 }
 
 // Status is the full picture, built from memory.
@@ -133,4 +180,16 @@ type DaemonStatus struct {
 	UptimeSeconds int64      `json:"uptime_seconds"`
 	LastCheck     *time.Time `json:"last_check,omitempty"` // when the last merge check finished
 	LastError     string     `json:"last_error,omitempty"` // the last engine-wide error
+	Hooks         *HookStats `json:"hooks,omitempty"`      // absent until the first hook call
+}
+
+// HookStats counts check_edit requests and times the daemon's answers:
+// from reading a request to having its answer ready to send, over the
+// most recent requests (at most hookWindow of them). A call is counted
+// before its answer is sent.
+type HookStats struct {
+	Calls int64   `json:"calls"` // since the daemon started
+	P50Ms float64 `json:"p50_ms"`
+	P99Ms float64 `json:"p99_ms"`
+	MaxMs float64 `json:"max_ms"`
 }

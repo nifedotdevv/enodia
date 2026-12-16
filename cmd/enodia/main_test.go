@@ -64,7 +64,7 @@ func TestVersionOutput(t *testing.T) {
 }
 
 // isolate points the daemon's runtime and state folders at temp folders.
-func isolate(t *testing.T) {
+func isolate(t testing.TB) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "enodia-cli-") // short: the socket path has a length limit
 	if err != nil {
@@ -124,7 +124,8 @@ func TestPrintStatus(t *testing.T) {
 			{Type: "content", File: "shared.go", A: b, B: a},
 			{Type: "modify/delete", File: "old.go", A: a, B: daemon.AgentRef{ID: "base:main", Name: "main", Base: true}},
 		},
-		Daemon: daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second)},
+		Daemon: daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second),
+			Hooks: &daemon.HookStats{Calls: 1204, P50Ms: 0.031, P99Ms: 0.142, MaxMs: 0.9}},
 	}
 	var out bytes.Buffer
 	printStatus(&out, st, now)
@@ -144,6 +145,7 @@ Conflicts (2)
   modify/delete  old.go     feat/payments vs main
 
 Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
+Hooks: 1204 calls, answered in 0.03 ms (p50), 0.14 ms (p99)
 `
 	if out.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
@@ -169,6 +171,9 @@ Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("empty status should contain %q:\n%s", s, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "Hooks:") {
+		t.Errorf("no hook line before the first hook call:\n%s", out.String())
 	}
 }
 
@@ -281,6 +286,9 @@ func TestUpStatusDown(t *testing.T) {
 		if !strings.Contains(string(log), s) {
 			t.Errorf("log should contain %q:\n%s", s, log)
 		}
+	}
+	if strings.Contains(string(log), "hooks will not find") {
+		t.Errorf("the daemon says hooks will not find it:\n%s", log)
 	}
 	if strings.Contains(string(log), "DATA RACE") {
 		t.Errorf("the daemon process reported a data race:\n%s", log)

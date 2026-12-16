@@ -29,6 +29,8 @@ Commands:
     --check            exit 1 if any conflicts exist
   claim <path>       claim a file for the current agent
   install <harness>  install hooks and MCP config for a harness
+  hook claude-code   run by Claude Code's hooks, with the payload on stdin;
+                     always exits 0, within 200 ms
   doctor             check that this machine and repository are ready
   version            print the version
   help               show this help
@@ -76,6 +78,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return c.down(args[1:])
 	case "status":
 		return c.status(args[1:])
+	case "hook":
+		return hook(args[1:], os.Stdin, stdout, stderr, processStart)
 	case "claim", "install":
 		if len(args) < 2 {
 			fmt.Fprintf(stderr, "enodia %s: missing argument\n\n%s", cmd, usage)

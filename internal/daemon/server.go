@@ -147,6 +147,12 @@ func Run(ctx context.Context, opts Options) error {
 		s.allowUID = *opts.allowUID
 	}
 	logger.Printf("watching %s (base %s), pid %d, socket %s", repo.Root, cfg.BaseBranch(), os.Getpid(), paths.Socket)
+	// Hooks find this daemon without git. If their walk would reach
+	// another repository, they would fail silently: say so here.
+	if hookRepo, err := FindRepoNoGit(opts.Dir); err != nil || hookRepo.CommonDir != repo.CommonDir {
+		logger.Printf("warning: hooks will not find this daemon: git says the repository is %s, but the hooks' own lookup from %s gives %q (%v)",
+			repo.CommonDir, opts.Dir, hookRepo.CommonDir, err)
+	}
 	err = s.serve(ctx, cfg)
 	// In this order: remove the socket, release the lock (a new daemon may
 	// start from here on), then tell clients waiting on shutdown that the
@@ -303,8 +309,18 @@ func (s *server) handleConn(conn *net.UnixConn) {
 		if err != nil {
 			return // closed, idle, or a last line without a newline
 		}
+		start := time.Now()
 		resp := s.handle(line)
-		if !s.write(conn, resp) {
+		data, ok := s.encode(resp)
+		if !ok {
+			return
+		}
+		if resp.Type == TypeCheckEdit {
+			// Counted before the answer goes out, so a client that has
+			// its answer always finds the call in status.
+			s.store.hooks.record(time.Since(start))
+		}
+		if !s.send(conn, data) {
 			return
 		}
 		if resp.Type == TypeShutdown && resp.OK {
@@ -316,13 +332,23 @@ func (s *server) handleConn(conn *net.UnixConn) {
 }
 
 func (s *server) write(conn net.Conn, resp Response) bool {
+	data, ok := s.encode(resp)
+	return ok && s.send(conn, data)
+}
+
+// encode returns resp as one line.
+func (s *server) encode(resp Response) ([]byte, bool) {
 	data, err := json.Marshal(resp)
 	if err != nil {
 		s.log.Printf("encoding a response: %v", err)
-		return false
+		return nil, false
 	}
+	return append(data, '\n'), true
+}
+
+func (s *server) send(conn net.Conn, line []byte) bool {
 	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	_, err = conn.Write(append(data, '\n'))
+	_, err := conn.Write(line)
 	return err == nil
 }
 
@@ -351,6 +377,13 @@ func (s *server) handle(line []byte) Response {
 	case TypeStatus:
 		st := s.store.status(time.Now())
 		resp.Status = &st
+	case TypeCheckEdit:
+		if req.CheckEdit == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "check_edit request has no \"check_edit\" field"}
+			return resp
+		}
+		ans := s.store.checkEdit(*req.CheckEdit)
+		resp.CheckEdit = &ans
 	case TypeShutdown:
 	default:
 		resp.Error = &Error{Code: CodeUnknownType, Message: fmt.Sprintf("unknown request type %q", req.Type)}

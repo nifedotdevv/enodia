@@ -44,6 +44,15 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Protocol: JSON lines with a version field `v`.** Add request types and fields without bumping `v`: both sides ignore unknown fields, a new type carries its arguments and answer in a field named after it, and an unknown type gets `unknown_type`. Bump `v` only for a change old clients cannot ignore.
 - **Background work runs at nice 10** (`daemon.LowerPriority`, which on Linux sets every thread).
 
+## Hooks: `internal/hooks`
+
+- **`enodia hook claude-code` never runs git.** It walks up from the payload's `cwd` (symlinks resolved) to `.git`, follows a `.git` file's `gitdir:` line and that folder's `commondir` (`daemon.FindRepoNoGit`), and hashes the shared `.git` folder with the daemon's own `DefaultPaths`. A test checks the walk against `git rev-parse --git-common-dir` for every worktree layout, and the daemon logs a warning at start if the two disagree, since a wrong socket path fails silently.
+- **Fails open within 200 ms of the process starting.** On any error, timeout, `unknown_type` or unexpected answer it prints nothing and exits 0. It never exits 2, even for a usage error: Claude Code reads exit 2 from a `PreToolUse` hook as "block this tool call".
+- **Talks only to a socket in this user's private folder.** Before dialling, the hook checks that the socket's folder is a real folder owned by this user and closed to others (`daemon.CheckPrivateDir`): another user could create the fallback folder in the shared temp folder first.
+- **Keeps only facts from the payload.** It reads at most 16 MiB of stdin and keeps the IDs, `cwd`, event, tool and file path; the file's contents are never kept or sent.
+- **One request, `check_edit`,** answered from memory: the agent whose worktree holds `cwd` (the deepest one, since Claude Code nests subagent worktrees in the main checkout) and every change and conflict in the file. `enodia status` shows the number of hook calls and the daemon's time per call.
+- **No test runs Claude Code.** Payloads recorded in the hooks spike are fixtures in `internal/hooks/testdata/claude-code`.
+
 ## Tests
 
 - Tests never run git against a real repository, only against throwaway repos in `t.TempDir()`, built with `internal/gittest`.

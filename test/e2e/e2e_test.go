@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -444,4 +445,98 @@ func TestGate(t *testing.T) {
 
 func equal(a, b []string) bool {
 	return strings.Join(a, "\x00") == strings.Join(b, "\x00") && len(a) == len(b)
+}
+
+// hook runs the real `enodia hook claude-code` in dir with payload on
+// stdin and no git on PATH, as Claude Code would run it, and returns its
+// output and its whole time, process start included.
+func (h *harness) hook(dir string, payload []byte) (stdout, stderr string, code int, took time.Duration) {
+	h.t.Helper()
+	cmd := exec.Command(bin, "hook", "claude-code")
+	cmd.Dir = dir
+	noGit := h.t.TempDir()
+	for _, kv := range h.env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "PATH="+noGit)
+	cmd.Stdin = bytes.NewReader(payload)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	start := time.Now()
+	err := cmd.Run()
+	took = time.Since(start)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exit):
+		code = exit.ExitCode()
+	default:
+		h.t.Fatalf("enodia hook claude-code: %v", err)
+	}
+	return out.String(), errOut.String(), code, took
+}
+
+// recordedEdit is the PreToolUse payload Claude Code sent for an Edit in
+// the hooks spike, moved into worktree and aimed at its calc.go.
+func recordedEdit(t *testing.T, worktree string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "internal", "hooks", "testdata", "claude-code", "edit-main-thread.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.ReplaceAll(data, []byte("/home/user/enodia-spike/repo"), []byte(worktree))
+	return bytes.ReplaceAll(data, []byte(worktree+"/notes/a.txt"), []byte(worktree+"/"+file))
+}
+
+// TestHook: the real binary as a Claude Code hook. With the daemon up it
+// reaches the daemon without git, prints nothing and exits 0, and status
+// counts the calls; with the daemon down it still prints nothing and exits
+// 0. Prints the hook's whole time per call, process start included.
+func TestHook(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.r.Write(h.a, file, calc(map[int]string{8: "func f08() int { return 800 } // A"}))
+	h.r.Write(h.b, file, calc(map[int]string{8: "func f08() int { return -8 } // B"}))
+	h.poll("conflict between A and B", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+
+	const n = 300
+	payload := recordedEdit(t, h.a)
+	took := make([]time.Duration, n)
+	for i := range took {
+		out, errOut, code, d := h.hook(h.a, payload)
+		if code != 0 || out != "" || errOut != "" {
+			t.Fatalf("hook call %d: exit %d, stdout %q, stderr %q; want exit 0 and no output", i, code, out, errOut)
+		}
+		took[i] = d
+	}
+	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+	p50, p99, max := took[n/2], took[n*99/100-1], took[n-1]
+
+	st := h.status()
+	hs := st.Daemon.Hooks
+	if hs == nil || hs.Calls != n {
+		t.Fatalf("status counts %+v hook calls, want %d: the hook did not reach the daemon\nlog:\n%s", hs, n, h.log())
+	}
+	out, errOut, code := h.enodia("status")
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("Hooks: %d calls, answered in ", n)) {
+		t.Errorf("enodia status: exit %d, want 0 and a Hooks line:\n%s%s", code, out, errOut)
+	}
+	if strings.Contains(h.log(), "hooks will not find") {
+		t.Errorf("the daemon says hooks will not find it:\n%s", h.log())
+	}
+	t.Logf("hook, whole process (exec to exit), %d calls with the daemon up: p50 %s, p99 %s, max %s (PRD budget 50 ms; fails open at 200 ms)",
+		n, p50.Round(100*time.Microsecond), p99.Round(100*time.Microsecond), max.Round(100*time.Microsecond))
+	t.Logf("daemon's time per check_edit, from status: p50 %.3f ms, p99 %.3f ms, max %.3f ms", hs.P50Ms, hs.P99Ms, hs.MaxMs)
+	if p99 > 200*time.Millisecond {
+		t.Errorf("hook p99 %s, over the 200 ms fail-open limit", p99)
+	}
+
+	h.down()
+	out, errOut, code, d := h.hook(h.a, payload)
+	t.Logf("hook with no daemon: exit %d in %s", code, d.Round(100*time.Microsecond))
+	if code != 0 || out != "" || errOut != "" || d > 200*time.Millisecond {
+		t.Errorf("hook with no daemon: exit %d, stdout %q, stderr %q, took %s; want exit 0, no output, under 200 ms", code, out, errOut, d)
+	}
 }
