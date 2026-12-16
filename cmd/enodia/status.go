@@ -140,6 +140,16 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 		health += ", last error: " + clean(d.LastError)
 	}
 	fmt.Fprintln(w, health)
+	if h := d.Hooks; h != nil {
+		fmt.Fprintf(w, "Hooks: %d %s, answered in %.2f ms (p50), %.2f ms (p99)\n", h.Calls, plural(h.Calls, "call", "calls"), h.P50Ms, h.P99Ms)
+	}
+}
+
+func plural(n int64, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // when shows a time as a clock time and how long ago it was.
