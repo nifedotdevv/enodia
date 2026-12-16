@@ -1,0 +1,172 @@
+---
+// One shell command as a terminal line: a muted `$` prompt (not copied),
+// the command, a block cursor, and a copy button. The cursor blinks like a
+// terminal's, holds solid while you point at or focus the line, and turns
+// hollow when the browser window loses focus, as terminals draw an
+// unfocused window. Copying prints `# copied` on the next line.
+interface Props {
+  cmd: string;
+  label?: string;
+  tone?: 'paper' | 'navy';
+}
+const { cmd, label = 'Copy the install command', tone = 'paper' } = Astro.props;
+// Let a long command wrap only after a slash, never inside a name.
+const parts = cmd.split(/(?<=\/)/);
+---
+
+<div class:list={['cmd', `cmd-${tone}`]} data-term>
+  <span class="prompt" aria-hidden="true">$</span>
+  <code class="text" translate="no">{parts.map((p, i) => (i < parts.length - 1 ? <>{p}<wbr /></> : p))}<span class="cursor" aria-hidden="true"></span></code>
+  <button type="button" class="copy" data-copy={cmd} aria-label={label}>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"
+      ></rect>
+      <path d="M10.75 2.75v-.5a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.5"
+      ></path>
+    </svg>
+    <span class="copy-text" data-copy-text>Copy</span>
+  </button>
+  <span class="echo" aria-hidden="true" data-echo># copied</span>
+</div>
+
+<style>
+  .cmd {
+    position: relative;
+    container-type: inline-size;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 56px;
+    padding: 6px 6px 6px 18px;
+    border-radius: var(--r-code);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .cmd-paper {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    color: var(--ink);
+  }
+  .cmd-navy {
+    background: var(--navy-raised);
+    border: 1px solid var(--rule-navy);
+    color: var(--on-navy);
+  }
+  .prompt,
+  .text {
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+  .prompt {
+    flex: none;
+    color: var(--ink-muted);
+    user-select: none;
+  }
+  .cmd-navy .prompt {
+    color: var(--on-navy-muted);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    font-size: inherit;
+  }
+  .cursor {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.2em;
+    margin-left: 2px;
+    vertical-align: -0.24em;
+    background: currentColor;
+    /* Four blinks at a terminal's rate, then solid: blinking stops
+       within five seconds (WCAG 2.2.2). It blinks again when the window
+       gets focus back. */
+    animation: blink 1.06s steps(1, end) 4;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  .cmd:hover .cursor,
+  .cmd:focus-within .cursor {
+    animation: none;
+  }
+  :global(html.window-blurred) .cursor {
+    animation: none;
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cursor {
+      animation: none;
+    }
+  }
+  .copy {
+    flex: none;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .copy:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
+  .cmd-navy .copy {
+    color: var(--on-navy-muted);
+  }
+  .cmd-navy .copy:hover {
+    background: var(--navy);
+    color: var(--on-navy);
+  }
+  /* On a narrow line the copy button keeps only its icon (its name stays). */
+  @container (max-width: 600px) {
+    .copy-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .copy {
+      min-width: 44px;
+      justify-content: center;
+      padding: 0;
+    }
+  }
+  .echo {
+    position: absolute;
+    left: 18px;
+    top: calc(100% + 6px);
+    font-size: 13px;
+    color: var(--ink-muted);
+    opacity: 0;
+    transition: opacity 160ms var(--ease-out);
+    pointer-events: none;
+  }
+  .cmd-navy .echo {
+    color: var(--on-navy-muted);
+  }
+  .cmd[data-copied] .echo {
+    opacity: 1;
+  }
+  .cmd[data-copied='failed'] .echo {
+    color: var(--amber-ink);
+  }
+  .cmd-navy[data-copied='failed'] .echo {
+    color: var(--amber);
+  }
+</style>

@@ -1,0 +1,12 @@
+---
+// Enodia's mark: a three-way fork, a crossroads drawn like a git branch.
+interface Props {
+  size?: number;
+}
+const { size = 22 } = Astro.props;
+---
+
+<svg class="mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M12 22V13M12 13C12 8 5 8 5 2M12 13C12 8 19 8 19 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+  <circle cx="12" cy="13" r="3.2" fill="currentColor"></circle>
+</svg>

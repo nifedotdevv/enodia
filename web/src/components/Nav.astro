@@ -1,0 +1,184 @@
+---
+import GitHubMark from './GitHubMark.astro';
+import Mark from './Mark.astro';
+import { DOCS, REPO } from '../data/site';
+
+const links = [
+  { href: '#how', label: 'How it works' },
+  { href: '#install', label: 'Install' },
+  { href: '#faq', label: 'FAQ' },
+  { href: DOCS, label: 'Docs' },
+];
+---
+
+<header class="site-nav">
+  <nav class="nav-wrap" aria-label="Main navigation">
+    <a class="brand" href="#top" aria-label="Enodia home"><Mark size={22} /></a>
+    <ul class="desktop-links" role="list">
+      {links.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
+    </ul>
+    <a class="github" href={REPO}><GitHubMark size={16} /><span>GitHub</span></a>
+    <details class="mobile-menu">
+      <summary aria-label="Open navigation menu"><span></span><span></span></summary>
+      <ul role="list">
+        {links.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
+      </ul>
+    </details>
+  </nav>
+</header>
+
+<style>
+  .site-nav {
+    position: absolute;
+    z-index: 10;
+    top: 32px;
+    left: 0;
+    right: 0;
+    width: min(1200px, calc(100% - 48px));
+    margin-inline: auto;
+  }
+  .nav-wrap {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .brand {
+    display: grid;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .brand :global(svg) {
+    width: 22px;
+    height: 22px;
+  }
+  .desktop-links {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin: 0 0 0 32px;
+    padding: 0;
+    list-style: none;
+  }
+  .desktop-links a,
+  .github {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-decoration: none;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .desktop-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--ink);
+    transition: color 150ms var(--ease-out);
+  }
+  .desktop-links a:hover {
+    color: var(--amber-ink);
+  }
+  .github {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    margin-left: auto;
+    padding: 0 18px 0 16px;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    box-shadow: 0 6px 18px var(--shadow);
+    color: var(--ink);
+    font-weight: 600;
+    transition: box-shadow 150ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+  .github:hover {
+    border-color: rgb(236 234 230 / 0.22);
+    box-shadow: 0 9px 22px var(--shadow);
+    transform: translateY(-1px);
+  }
+  .mobile-menu {
+    display: none;
+    position: relative;
+    margin-left: 8px;
+  }
+  .mobile-menu summary {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    align-content: center;
+    justify-items: center;
+    gap: 5px;
+    border-radius: 50%;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    box-shadow: 0 6px 18px var(--shadow);
+    cursor: pointer;
+    list-style: none;
+  }
+  .mobile-menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .mobile-menu summary span {
+    width: 15px;
+    height: 1.5px;
+    background: var(--ink);
+  }
+  .mobile-menu ul {
+    position: absolute;
+    top: 48px;
+    right: 0;
+    display: grid;
+    gap: 2px;
+    min-width: 190px;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+    list-style: none;
+  }
+  .mobile-menu a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 6px;
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-decoration: none;
+    text-transform: uppercase;
+  }
+  .mobile-menu a:hover {
+    background: var(--surface-2);
+  }
+  @media (max-width: 767px) {
+    .site-nav {
+      top: 20px;
+      width: calc(100% - 48px);
+    }
+    .desktop-links {
+      display: none;
+    }
+    .mobile-menu {
+      display: block;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .github {
+      transition: none;
+    }
+  }
+</style>

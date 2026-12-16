@@ -1,0 +1,173 @@
+---
+import { metrics } from '../data/metrics';
+import { REPORT } from '../data/site';
+
+const events = [
+  { time: '0.00s', title: 'Edit lands', detail: 'An agent saves a change to money.go.', icon: 'edit' },
+  { time: `${metrics.firstDetection.toFixed(2)}s`, title: 'Conflict flagged', detail: 'Enodia reports the content conflict.', icon: 'flag' },
+  { time: `${metrics.detection.hi.toFixed(2)}s`, title: 'All 5 files flagged', detail: 'Every conflicting file is identified.', icon: 'files' },
+  { time: `${metrics.vsMain.toFixed(2)}s`, title: 'Lands on main, still caught', detail: 'The remaining conflict stays visible.', icon: 'merge' },
+];
+---
+
+<section class="impact defer" id="run" aria-labelledby="impact-title">
+  <div class="wrap">
+    <header class="section-head">
+      <h2 class="h2" id="impact-title">Caught <strong>before</strong> the merge.</h2>
+      <p class="lede">A real two-agent gate demo, measured from the edits that caused the conflicts.</p>
+    </header>
+    <ol class="timeline" role="list">
+      {events.map((event, index) => (
+        <li class:list={['moment', 'lift-card', `moment-${index + 1}`]} data-reveal>
+          <span class="time">{event.time}</span>
+          <span class="event-icon" aria-hidden="true">
+            {event.icon === 'edit' && <svg viewBox="0 0 24 24"><path d="M5 19h14M7 16l9.5-9.5 2 2L9 18H7z"></path></svg>}
+            {event.icon === 'flag' && <svg viewBox="0 0 24 24"><path d="M6 21V4m1 1h11l-2.5 4L18 13H7"></path></svg>}
+            {event.icon === 'files' && <svg viewBox="0 0 24 24"><path d="M7 4h8l3 3v12H7zM15 4v4h4M4 8v13h11"></path></svg>}
+            {event.icon === 'merge' && <svg viewBox="0 0 24 24"><path d="M6 5v5a7 7 0 0 0 7 7h5m-5-12v5a7 7 0 0 1-7 7m10-3 3 3-3 3"></path></svg>}
+          </span>
+          <span class="event-name">{event.title}</span>
+          <span class="event-detail">{event.detail}</span>
+        </li>
+      ))}
+    </ol>
+    <p class="source">Times from the <a href={REPORT}>Phase 1 gate demo</a>. The last value is time from the merge on main to the remaining conflict appearing as agent/ctx vs main.</p>
+  </div>
+</section>
+
+<style>
+  .impact {
+    padding-block: 112px 136px;
+    background: var(--paper);
+  }
+  .section-head {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+  .section-head .h2 {
+    margin-top: 0;
+    font-size: clamp(36px, 4.1vw, 48px);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+  .section-head .h2 strong {
+    font-weight: 600;
+  }
+  .section-head .lede {
+    margin-top: 14px;
+    color: var(--ink-muted);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .timeline {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 64px;
+  }
+  .moment {
+    display: flex;
+    min-height: 260px;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 24px;
+    border-radius: 12px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .moment-2 { transform: translateY(32px); }
+  .moment-3 { transform: translateY(64px); }
+  .moment-4 { transform: translateY(96px); }
+  .time {
+    color: var(--ink);
+    font-size: clamp(32px, 3.2vw, 40px);
+    font-weight: 400;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .event-icon {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    margin-top: auto;
+    place-items: center;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    color: var(--chip-ink);
+  }
+  .event-icon svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .event-name {
+    margin-top: 12px;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .event-detail {
+    margin-top: 6px;
+    color: var(--ink-muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .source {
+    margin-top: 132px;
+    color: var(--ink-faint);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+  }
+  .source a {
+    color: var(--ink);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 900px) {
+    .timeline {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 16px;
+    }
+    .moment-2,
+    .moment-3,
+    .moment-4 {
+      transform: none;
+    }
+    .moment:nth-child(2) { transform: translateY(24px); }
+    .moment:nth-child(4) { transform: translateY(24px); }
+    .source {
+      margin-top: 48px;
+    }
+  }
+  @media (max-width: 560px) {
+    .impact {
+      padding-block: 76px 88px;
+    }
+    .section-head .h2 {
+      font-size: 36px;
+    }
+    .timeline {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 360px;
+      margin: 40px auto 0;
+    }
+    .moment,
+    .moment:nth-child(2),
+    .moment:nth-child(4) {
+      min-height: 210px;
+      transform: none;
+    }
+    .source {
+      margin-top: 32px;
+      text-align: left;
+    }
+  }
+</style>

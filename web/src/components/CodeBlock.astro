@@ -1,0 +1,82 @@
+---
+// A copyable code block on navy. Each command gets a muted `$` prompt that
+// is not copied; the copy button copies the commands, one per line.
+interface Props {
+  lines: string[];
+  label: string;
+}
+const { lines, label } = Astro.props;
+const text = lines.join('\n');
+// Long commands wrap only after a space or a slash, never inside a name
+// such as your-repo-a: each piece between those points is kept whole.
+const pieces = (l: string) => l.split(/(?<=[ /])/);
+---
+
+<div class="code">
+  <pre tabindex="0" role="group" aria-label={label} translate="no">{lines.map((l) => <span class="line"><span class="p" aria-hidden="true">$ </span>{pieces(l).map((p) => <><span class="nb">{p}</span><wbr /></>)}</span>)}</pre>
+  <button type="button" class="copy" data-copy={text} aria-label={`Copy: ${label}`}>
+    <span data-copy-text>Copy</span>
+  </button>
+</div>
+
+<style>
+  .code {
+    display: flex;
+    align-items: flex-start;
+    border: 1px solid var(--rule-navy);
+    border-radius: var(--r-code);
+    background: var(--navy);
+    color: var(--on-navy);
+  }
+  pre {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 16px;
+    font-size: 14px;
+    line-height: 22px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--navy-raised) transparent;
+  }
+  pre:focus-visible {
+    outline-offset: 2px;
+  }
+  /* A wrapped command hangs under its first word, not under the `$`. */
+  .line {
+    display: block;
+    padding-left: 2ch;
+    text-indent: -2ch;
+    white-space: pre-wrap;
+  }
+  .nb {
+    white-space: nowrap;
+  }
+  .p {
+    color: var(--on-navy-muted);
+    user-select: none;
+  }
+  .copy {
+    flex: none;
+    margin: 6px 6px 6px 0;
+    min-height: 44px;
+    min-width: 64px;
+    padding: 0 14px;
+    border: 1px solid rgb(233 230 224 / 0.25);
+    border-radius: 6px;
+    background: var(--navy);
+    color: var(--on-navy);
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  }
+  /* A dark block on a light section: the ink focus ring would vanish. */
+  .code :focus-visible {
+    outline-color: var(--amber);
+  }
+  .copy:hover {
+    border-color: var(--on-navy);
+    background: var(--navy-raised);
+  }
+</style>

@@ -1,0 +1,241 @@
+---
+import CopyCommand from './CopyCommand.astro';
+import { INSTALL_CMD, REPO } from '../data/site';
+
+const commands = [
+  { number: '01', label: 'Install Enodia', hint: 'Install the single Go binary.', command: INSTALL_CMD },
+  { number: '02', label: 'Check your repository', hint: 'Run this from the repository root.', command: 'enodia doctor' },
+  { number: '03', label: 'Create an agent worktree', hint: 'From the repository root, create a separate folder for an agent.', command: 'git worktree add -b agent/a ../your-repo-a' },
+  { number: '04', label: 'Start Enodia', hint: 'From the repository root, start the watcher and check its status.', command: 'enodia up && enodia status' },
+];
+---
+
+<section class="install defer" id="install" aria-labelledby="install-title">
+  <div class="wrap install-grid">
+    <div class="terminal-shell lift-card" data-reveal>
+      <div class="terminal-card">
+        <div class="terminal-titlebar">
+          <strong>Setup commands</strong>
+          <span>Four steps</span>
+        </div>
+        <ol class="terminal-commands" aria-label="Enodia setup steps">
+          {commands.map((item) => (
+            <li class="terminal-row">
+              <div class="step-heading">
+                <span class="step-number">{item.number}</span>
+                <div>
+                  <h3>{item.label}</h3>
+                  <p>{item.hint}</p>
+                </div>
+              </div>
+              <CopyCommand cmd={item.command} label={`Copy ${item.label}`} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+    <div class="install-copy">
+      <h2 class="h2" id="install-title">Get started in four steps.</h2>
+      <p class="lede">Install Enodia, check your repository, create one worktree for each agent, then start the watcher.</p>
+      <p class="requirements">Needs Go 1.24+ and Git 2.38+. <a href={`${REPO}/blob/main/README.md`}>Read the install guide</a>.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .install {
+    padding-block: 112px 124px;
+    background: var(--paper);
+  }
+  .install-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    grid-template-areas: 'terminal copy';
+    align-items: center;
+    gap: clamp(48px, 8vw, 112px);
+  }
+  .terminal-shell {
+    grid-area: terminal;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+  }
+  .terminal-card {
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .terminal-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 56px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink-muted);
+    font-size: 13px;
+  }
+  .terminal-titlebar strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .terminal-titlebar span {
+    color: var(--ink-faint);
+    font-size: 12px;
+  }
+  .terminal-commands {
+    display: grid;
+    padding: 0 20px;
+  }
+  .terminal-row {
+    min-width: 0;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .terminal-row:last-child {
+    border-bottom: 0;
+  }
+  .step-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .step-number {
+    flex: none;
+    padding-top: 1px;
+    color: var(--ink-faint);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .step-heading h3 {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  .step-heading p {
+    margin-top: 2px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .terminal-row :global(.cmd) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 58px;
+    padding: 0 6px 0 12px;
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  .terminal-row :global(.prompt) {
+    padding-block: 12px;
+    color: var(--ink-faint);
+  }
+  .terminal-row :global(.text) {
+    padding-block: 12px;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    font-size: 16px;
+  }
+  .terminal-row :global(.cursor) {
+    display: none;
+    animation: none;
+  }
+  .terminal-row :global(.copy) {
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--ink-muted);
+  }
+  .terminal-row :global(.copy:hover) {
+    background: var(--tint);
+    color: var(--ink);
+  }
+  .terminal-row :global(.echo) { display: none; }
+  .install-copy {
+    grid-area: copy;
+  }
+  .install-copy .h2 {
+    max-width: 10em;
+    margin-top: 0;
+    color: var(--ink);
+    font-size: clamp(38px, 4vw, 52px);
+    font-weight: 400;
+    letter-spacing: -0.04em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+  .install-copy .h2 strong {
+    font-weight: 600;
+  }
+  .lede {
+    max-width: 34em;
+    margin-top: 20px;
+    color: var(--ink-muted);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .requirements {
+    margin-top: 18px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .requirements a {
+    color: var(--chip-ink);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 1080px) {
+    .install-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'copy' 'terminal';
+      gap: 28px;
+    }
+    .terminal-shell {
+      width: min(100%, 620px);
+      margin-inline: auto;
+    }
+    .install-copy {
+      max-width: 620px;
+      margin-inline: auto;
+    }
+  }
+  @media (max-width: 560px) {
+    .install {
+      padding-block: 76px 88px;
+    }
+    .terminal-commands {
+      padding-inline: 14px;
+    }
+    .terminal-row {
+      padding-block: 14px;
+    }
+    .terminal-row :global(.cmd) {
+      min-height: 52px;
+      font-size: 14px;
+    }
+    .terminal-row :global(.text) {
+      font-size: 14px;
+    }
+    .terminal-titlebar {
+      padding-inline: 14px;
+    }
+    .step-heading h3 {
+      font-size: 13px;
+    }
+    .install-copy .h2 {
+      font-size: 38px;
+    }
+  }
+</style>

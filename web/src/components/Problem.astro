@@ -1,0 +1,276 @@
+---
+import { metrics } from '../data/metrics';
+
+const scenarios = [
+  { name: 'Two worktrees', active: true },
+  { name: 'One agent lands first' },
+];
+---
+
+<section class="scenarios defer" id="problem" aria-labelledby="scenario-title">
+  <div class="wrap">
+    <header class="section-head">
+      <h2 class="h2" id="scenario-title">Real work. <strong>Real branches.</strong></h2>
+    </header>
+    <div class="scenario-grid">
+      <ul class="scenario-list" role="list" aria-label="Enodia scenarios">
+        {scenarios.map((scenario) => (
+          <li class:list={{ active: scenario.active }}>
+            <span class="scenario-name">{scenario.name}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="scenario-panel" data-reveal>
+        <div class="stats-strip">
+          <div><strong>2</strong><span>agents</span><i aria-hidden="true">↔</i></div>
+          <div><strong>5</strong><span>shared files</span><i aria-hidden="true">↗</i></div>
+          <div><strong>{metrics.firstDetection.toFixed(2)}s</strong><span>first flag</span><i aria-hidden="true">↓</i></div>
+        </div>
+        <div class="scenario-cards">
+          <article class="case-card problem-card lift-card" data-reveal>
+            <span class="case-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"></path></svg></span>
+            <h3>Problem</h3>
+            <p>Both agents can change <code>money.go</code> in separate worktrees without seeing the other’s edit.</p>
+            <span class="case-tag">Merge fails</span>
+          </article>
+          <article class="case-card solution-card lift-card" data-reveal>
+            <span class="case-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></span>
+            <h3>Solution</h3>
+            <p>Enodia spots the content conflict while both agents are working and shows the changed files in status.</p>
+            <span class="case-tag">Flagged in {metrics.firstDetection.toFixed(2)} s</span>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .scenarios {
+    padding-block: 112px 124px;
+    background: var(--paper);
+  }
+  .section-head {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+  .section-head .h2 {
+    margin-top: 0;
+    color: var(--ink);
+    font-size: clamp(36px, 4.1vw, 48px);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+  .section-head .h2 strong {
+    font-weight: 600;
+  }
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: minmax(190px, 0.72fr) minmax(0, 1.8fr);
+    align-items: center;
+    gap: clamp(40px, 7vw, 96px);
+    margin-top: 64px;
+  }
+  .scenario-list {
+    display: grid;
+    gap: 8px;
+  }
+  .scenario-list li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 54px;
+    padding: 8px 0 8px 18px;
+    color: var(--ink-faint);
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .scenario-list li::before {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    content: '';
+  }
+  .scenario-list li.active {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .scenario-list li.active::before {
+    background: var(--amber);
+  }
+  .scenario-panel {
+    padding: 12px;
+    border-radius: 16px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-height: 74px;
+    padding: 12px 18px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+  .stats-strip div {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .stats-strip strong {
+    color: var(--ink);
+    font-size: 22px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-strip span {
+    color: var(--ink-muted);
+    font-size: 11px;
+  }
+  .stats-strip i {
+    margin-left: auto;
+    color: var(--ink-faint);
+    font-size: 14px;
+    font-style: normal;
+  }
+  .scenario-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .case-card {
+    display: flex;
+    min-height: 250px;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 22px;
+    border-radius: 12px;
+  }
+  .problem-card {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .solution-card {
+    border: 1px solid var(--rule-navy);
+    background: var(--navy);
+    color: var(--on-navy);
+  }
+  .case-icon {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 50%;
+    background: rgb(228 87 46 / 0.11);
+    color: var(--amber-ink);
+  }
+  .solution-card .case-icon {
+    background: rgb(228 87 46 / 0.16);
+    color: var(--amber-ink);
+  }
+  .case-icon svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .case-card h3 {
+    margin-top: 16px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .case-card p {
+    margin-top: 8px;
+    color: var(--ink-muted);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .case-card p code {
+    background: var(--tint);
+  }
+  .solution-card p {
+    color: rgb(241 240 238 / 0.74);
+  }
+  .solution-card p code {
+    background: rgb(241 240 238 / 0.1);
+  }
+  .case-tag {
+    margin-top: auto;
+    padding-top: 18px;
+    color: var(--amber-ink);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+  .solution-card .case-tag {
+    color: var(--amber-ink);
+  }
+  @media (max-width: 900px) {
+    .scenario-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 32px;
+      margin-top: 44px;
+    }
+    .scenario-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 20px;
+    }
+  }
+  @media (max-width: 560px) {
+    .scenarios {
+      padding-block: 76px 88px;
+    }
+    .section-head .h2 {
+      font-size: 36px;
+    }
+    .scenario-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .scenario-panel {
+      padding: 8px;
+    }
+    .stats-strip {
+      padding-inline: 10px;
+    }
+    .stats-strip div {
+      display: grid;
+      align-content: center;
+      gap: 0;
+    }
+    .stats-strip strong {
+      font-size: 19px;
+    }
+    .stats-strip i {
+      position: absolute;
+      top: 0;
+      right: 0;
+    }
+    .stats-strip span {
+      font-size: 9px;
+    }
+    .scenario-cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .case-card {
+      min-height: 220px;
+      padding: 18px;
+    }
+  }
+</style>

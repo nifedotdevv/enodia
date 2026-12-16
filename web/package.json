@@ -1,0 +1,22 @@
+{
+  "name": "enodia-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/budget.mjs",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
+    "lighthouse": "lhci autorun"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "astro": "7.4.1"
+  },
+  "devDependencies": {
+    "@lhci/cli": "^0.17.0"
+  },
+  "engines": {
+    "node": ">=22.22.0"
+  }
+}

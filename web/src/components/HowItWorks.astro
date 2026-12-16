@@ -1,0 +1,299 @@
+---
+import { metrics } from '../data/metrics';
+
+const detection = metrics.firstDetection.toFixed(2);
+const conflicts = [
+  'agent/ctx × agent/rename',
+  'money.go + 4 files',
+  'Content conflict',
+  `Flagged in ${detection} s`,
+];
+
+// The diagram: three commits (each agent's snapshot and the base branch's
+// tip), each with a line that runs into git merge-tree, the orb. The SVG's
+// viewBox is exactly as tall as the diagram in pixels and only its width
+// stretches, so every line ends at the orb's centre at every screen width,
+// under the orb.
+const HEIGHT = 236; // the diagram's height, px
+const NODE_Y = 18; // the commits' centres
+const ORB_Y = 168; // the orb's centre
+const wires = [84, 300, 516].map((x) => ({
+  left: `${(x / 600) * 100}%`,
+  d: x === 300 ? `M300 ${NODE_Y} V${ORB_Y}` : `M${x} ${NODE_Y} C${x} 100 ${300 + (x - 300) * 0.3} 120 300 ${ORB_Y}`,
+}));
+---
+
+<section class="how on-navy" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="how-grid">
+      <div class="how-copy">
+        <h2 class="h2" id="how-title">See your agents work <strong>as one team.</strong></h2>
+        <p class="lede">Enodia watches each worktree, checks overlapping changes with Git, and keeps your files untouched.</p>
+        <div class="steps">
+          <details name="how-step" open>
+            <summary><span>Watch</span><span class="step-arrow" aria-hidden="true">→</span></summary>
+            <p>File events update agent snapshots after 500 ms of quiet. The daemon stays idle when nothing changes.</p>
+          </details>
+          <details name="how-step">
+            <summary><span>Check</span><span class="step-arrow" aria-hidden="true">→</span></summary>
+            <p>When agents change the same files, Enodia asks <code>git merge-tree</code> to test their work. It never checks out a working folder.</p>
+          </details>
+          <details name="how-step">
+            <summary><span>Report</span><span class="step-arrow" aria-hidden="true">→</span></summary>
+            <p><code>enodia status</code> shows each conflict: the file, the kind of conflict, and the agents it involves.</p>
+          </details>
+        </div>
+      </div>
+
+      <div class="merge-panel lift-card" role="figure" data-reveal aria-label="How Enodia test-merges agent snapshots">
+        <div class="merge-diagram" style={`height: ${HEIGHT}px; --node-y: ${NODE_Y}px; --orb-y: ${ORB_Y}px`} aria-hidden="true">
+          <svg class="merge-wires" viewBox={`0 0 600 ${HEIGHT}`} preserveAspectRatio="none" focusable="false">
+            <defs>
+              <linearGradient id="merge-wire" gradientUnits="userSpaceOnUse" x1="0" y1={NODE_Y} x2="0" y2={ORB_Y}>
+                <stop offset="0" stop-color="#f1f0ee" stop-opacity="0.22"></stop>
+                <stop offset="1" stop-color="#f1f0ee" stop-opacity="0.62"></stop>
+              </linearGradient>
+            </defs>
+            {wires.map((w) => <path d={w.d}></path>)}
+          </svg>
+          {wires.map((w) => <span class="merge-node" style={`left: ${w.left}`}></span>)}
+          <div class="merge-orb"></div>
+          <p class="merge-command">git merge-tree</p>
+          <div class="orange-fall"></div>
+        </div>
+        <div class="conflict-record">
+          <h3>Conflict record</h3>
+          <ul role="list">
+            {conflicts.map((row) => <li><span class="record-mark" aria-hidden="true"></span><span>{row}</span></li>)}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .how {
+    position: relative;
+    z-index: 2;
+    margin-top: 0;
+    padding-block: 112px 124px;
+    border-radius: 24px 24px 0 0;
+    border-block: 1px solid var(--rule-navy);
+    background: var(--navy);
+  }
+  .how-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: clamp(48px, 8vw, 112px);
+  }
+  .how-copy .h2 {
+    max-width: 12em;
+    color: var(--on-navy);
+    font-size: clamp(38px, 4.2vw, 54px);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+  .how-copy .h2 strong {
+    display: block;
+    font-weight: 600;
+  }
+  .lede {
+    max-width: 35em;
+    margin-top: 20px;
+    color: rgb(241 240 238 / 0.72);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  .steps {
+    margin-top: 36px;
+    border-top: 1px solid rgb(241 240 238 / 0.15);
+  }
+  .steps details {
+    border-bottom: 1px solid rgb(241 240 238 / 0.15);
+  }
+  .steps summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    color: var(--on-navy);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    line-height: 1;
+    list-style: none;
+    text-transform: uppercase;
+  }
+  .steps summary::-webkit-details-marker {
+    display: none;
+  }
+  .step-arrow {
+    margin-left: auto;
+    color: rgb(241 240 238 / 0.62);
+    font-size: 18px;
+    font-weight: 400;
+    transition: transform 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .steps summary:hover .step-arrow,
+  .steps details[open] .step-arrow {
+    color: var(--on-navy);
+    transform: translateX(3px);
+  }
+  .steps details p {
+    max-width: 38em;
+    padding: 0 38px 18px 0;
+    color: rgb(241 240 238 / 0.7);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .steps code {
+    color: var(--on-navy);
+  }
+  .merge-panel {
+    position: relative;
+    padding: 20px;
+    overflow: hidden;
+    border: 1px solid rgb(241 240 238 / 0.08);
+    border-radius: 16px;
+    background: radial-gradient(ellipse at 50% 20%, rgb(255 255 255 / 0.07), transparent 60%), var(--navy-raised);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 20px 60px rgb(0 0 0 / 0.4);
+  }
+  .merge-diagram {
+    position: relative;
+  }
+  .merge-wires {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .merge-wires path {
+    fill: none;
+    stroke: url(#merge-wire);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  /* A commit: where each line starts. */
+  .merge-node {
+    position: absolute;
+    top: var(--node-y);
+    width: 11px;
+    height: 11px;
+    border: 2px solid rgb(241 240 238 / 0.6);
+    border-radius: 50%;
+    background: var(--navy-raised);
+    transform: translate(-50%, -50%);
+  }
+  .merge-orb {
+    position: absolute;
+    top: calc(var(--orb-y) - 24px);
+    left: 50%;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #fff 0%, #eef2f9 42%, #b8c4d9 100%);
+    box-shadow: 0 0 14px rgb(245 248 255 / 0.55), 0 0 42px rgb(213 224 246 / 0.27);
+    transform: translateX(-50%);
+  }
+  .merge-command {
+    position: absolute;
+    top: calc(var(--orb-y) + 36px);
+    left: 0;
+    width: 100%;
+    color: rgb(241 240 238 / 0.78);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .orange-fall {
+    position: absolute;
+    top: calc(var(--orb-y) + 46px);
+    left: 50%;
+    width: 150px;
+    height: 76px;
+    background: radial-gradient(ellipse at 50% 0%, rgb(228 87 46 / 0.36), rgb(228 87 46 / 0.12) 35%, transparent 75%);
+    filter: blur(13px);
+    transform: translateX(-50%);
+  }
+  .conflict-record {
+    position: relative;
+    z-index: 2;
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .conflict-record h3 {
+    margin-bottom: 4px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .conflict-record ul {
+    display: grid;
+  }
+  .conflict-record li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    border-top: 1px solid var(--rule);
+    color: var(--chip-ink);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .record-mark {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--amber);
+  }
+  @media (max-width: 899px) {
+    .how-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 48px;
+    }
+    .how-copy .h2 {
+      max-width: 15em;
+    }
+    .merge-panel {
+      width: min(100%, 600px);
+      margin-inline: auto;
+    }
+  }
+  @media (max-width: 600px) {
+    .how {
+      padding-block: 72px 80px;
+    }
+    .how-grid {
+      gap: 32px;
+    }
+    .how-copy .h2 {
+      font-size: 38px;
+    }
+    .merge-panel {
+      padding: 16px;
+    }
+    .conflict-record {
+      padding: 16px;
+    }
+    .conflict-record li {
+      font-size: 12px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .step-arrow {
+      transition: none;
+    }
+  }
+</style>

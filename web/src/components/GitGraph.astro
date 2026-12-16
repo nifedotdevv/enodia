@@ -1,0 +1,284 @@
+---
+// The hero's git graph: the gate demo's real repository, drawn like
+// `git log --graph` bent into an arc. main, and agent/rename and agent/ctx
+// forking from the same commit (e4b899b). As the two agents travel, they
+// leave a trail of the snapshots Enodia took of their work (real hashes,
+// spaced by real time), ending in the commit each made.
+//
+// The markup is the still frame (the conflict, flagged) used with reduced
+// motion and without JS; the hero script animates it with transforms and
+// opacity only. Each lane is also a button: pointing at it, focusing it or
+// tapping it shows that branch's `git log --oneline`.
+import { VIEW, C, LANES, BASE_ANGLE, FORK_END, BEND, STILL, BRANCH, trailOf, dotLook, arc, fork, pt } from '../lib/graph';
+import type { Agent } from '../lib/graph';
+import { BASE_COMMIT, COMMITS } from '../data/gate';
+
+const END = 98;
+const JOIN = [88, 96]; // agent/rename joins main: main was fast-forwarded to its commit
+
+const f1 = (n: number) => n.toFixed(1);
+const agents: Agent[] = ['rename', 'ctx'];
+
+// One path per branch: fork from the base commit, its lane, and for
+// agent/rename the curve back into main.
+const onLane = (d: string, r: number, a: number) => d.replace(/^M[^A]*/, `L${pt(r, a).map(f1).join(' ')}`);
+const lanes = {
+  // From the drawing's bottom edge, so nothing spills below the panel.
+  main: arc(LANES.main, 5.6, END),
+  rename:
+    fork(LANES.main, LANES.rename, BASE_ANGLE, FORK_END.rename) +
+    onLane(arc(LANES.rename, FORK_END.rename, JOIN[0]), LANES.rename, FORK_END.rename) +
+    fork(LANES.rename, LANES.main, JOIN[0], JOIN[1]).replace(/^M/, 'L'),
+  ctx:
+    fork(LANES.main, LANES.ctx, BASE_ANGLE, FORK_END.ctx) +
+    onLane(arc(LANES.ctx, FORK_END.ctx, END), LANES.ctx, FORK_END.ctx),
+};
+
+// Trail dots: real snapshots (hollow) and each agent's commit (filled).
+// Labels sit outside each agent's lane: left of ctx (the outer lane),
+// right of rename, towards main.
+const trails = agents.map((agent) => ({
+  agent,
+  dots: trailOf(agent, COMMITS[BRANCH[agent]]).map((d) => {
+    const [x, y] = pt(LANES[agent], d.angle);
+    return { ...d, x, y, look: dotLook(STILL.angle - d.angle) };
+  }),
+}));
+
+const [bx, by] = pt(LANES.main, BASE_ANGLE);
+const [mx, my] = pt(LANES.main, 40);
+
+// The pair, drawn at angle 0 (due west of the centre) and rotated as a
+// group. When they bend, rename (inner lane) moves out and ctx moves in.
+const base = (r: number) => ({ x: C.x - r, y: C.y });
+const dir: Record<Agent, 1 | -1> = { rename: -1, ctx: 1 };
+const nameAt: Record<Agent, { dx: number; dy: number; anchor: string }> = {
+  rename: { dx: 12, dy: -12, anchor: 'start' },
+  ctx: { dx: -12, dy: -12, anchor: 'end' },
+};
+function bendPath(r: number, d: 1 | -1) {
+  const [x0, y0] = pt(r, -4);
+  const b = base(r);
+  const x1 = b.x + d * BEND;
+  return `M${f1(x0)} ${f1(y0)}C${f1(x0)} ${f1(y0 - 14)} ${x1} ${b.y + 14} ${x1} ${b.y}`;
+}
+const rot = (a: number) => `rotate(${a.toFixed(2)} ${C.x} ${C.y})`;
+const ren = base(LANES.rename);
+const ctx = base(LANES.ctx);
+
+const hit = [
+  { id: 'main', d: lanes.main, label: 'Branch main', anchor: pt(LANES.main, 40) },
+  { id: 'rename', d: lanes.rename, label: 'Branch agent/rename', anchor: pt(LANES.rename, 58) },
+  { id: 'ctx', d: lanes.ctx, label: 'Branch agent/ctx', anchor: pt(LANES.ctx, 62) },
+];
+---
+
+<!-- Two stacked drawings: the lanes never change, so only the small live
+     layer on top repaints while the agents move. -->
+<div class="graph">
+<svg class="layer" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMaxYMax slice" role="group" aria-label="Branches of the test run">
+  <g aria-hidden="true">
+    <path class="lane lane-main" d={lanes.main} />
+    <path class="lane" d={lanes.rename} />
+    <path class="lane" d={lanes.ctx} />
+    <circle class="commit" cx={f1(bx)} cy={f1(by)} r="5" />
+    <text class="hash base-hash" x={f1(bx + 12)} y={f1(by + 16)}>{BASE_COMMIT}</text>
+    <text class="ref" x={f1(mx + 14)} y={f1(my + 4)}>main</text>
+  </g>
+  {
+    hit.map((h) => (
+      <path
+        class="hit"
+        d={h.d}
+        tabindex="0"
+        role="button"
+        aria-label={h.label}
+        aria-describedby={`log-${h.id}`}
+        aria-expanded="false"
+        data-raw={`log-${h.id}`}
+        data-ax={f1(h.anchor[0])}
+        data-ay={f1(h.anchor[1])}
+      />
+    ))
+  }
+</svg>
+<svg class="layer live" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
+  {
+    trails.map((t) => (
+      <g class={`trail trail-${t.agent}`} data-trail={t.agent}>
+        {t.dots.map((d) => (
+          <g data-dot data-angle={d.angle.toFixed(2)}>
+            <circle
+              class:list={['dot', { commit: d.commit }]}
+              cx={f1(d.x)}
+              cy={f1(d.y)}
+              r={d.commit ? 5 : 4}
+              style={`opacity:${d.look.dot.toFixed(2)}`}
+            />
+            <text
+              class="hash"
+              x={f1(d.x + (t.agent === 'ctx' ? -11 : 11))}
+              y={f1(d.y + 4)}
+              text-anchor={t.agent === 'ctx' ? 'end' : 'start'}
+              style={`opacity:${d.look.label.toFixed(2)}`}
+            >
+              {d.hash}
+            </text>
+          </g>
+        ))}
+      </g>
+    ))
+  }
+
+  <g class="pair" data-pair transform={rot(STILL.angle)}>
+    {
+      agents.map((a) => (
+        <path
+          class="bend"
+          data-bend
+          data-bx={base(LANES[a]).x}
+          d={bendPath(LANES[a], dir[a])}
+          transform={`translate(${base(LANES[a]).x} 0) scale(${STILL.bend} 1) translate(${-base(LANES[a]).x} 0)`}
+        />
+      ))
+    }
+    <line class="tick" x1={ren.x - BEND} y1={ren.y} x2={ctx.x + BEND} y2={ctx.y} />
+    {
+      agents.map((a) => {
+        const b = base(LANES[a]);
+        return (
+          <g data-shift data-dir={dir[a]} transform={`translate(${dir[a] * BEND * STILL.bend} 0)`}>
+            <circle class="halo" cx={b.x} cy={b.y} r="11" />
+            <circle class="node" cx={b.x} cy={b.y} r="6" />
+            <g data-label data-cx={b.x} data-cy={b.y} transform={`rotate(${(-STILL.angle).toFixed(2)} ${b.x} ${b.y})`}>
+              <text class={`ref ref-agent ref-${a}`} x={b.x + nameAt[a].dx} y={b.y + nameAt[a].dy} text-anchor={nameAt[a].anchor}>
+                {BRANCH[a]}
+              </text>
+            </g>
+          </g>
+        );
+      })
+    }
+  </g>
+</svg>
+</div>
+
+<style>
+  .graph {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .layer {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* The drawing is cropped to its box (preserveAspectRatio slice): what
+       falls outside must stay hidden, or it paints over the nav and text. */
+    overflow: hidden;
+  }
+  .live {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .lane {
+    fill: none;
+    stroke: rgb(241 240 238 / 0.22);
+    stroke-width: 1.5;
+  }
+  .lane-main {
+    stroke: rgb(241 240 238 / 0.45);
+    stroke-width: 2;
+  }
+  /* Each lane is a button: a wide, invisible stroke to point at or tap. */
+  .hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 22;
+    pointer-events: stroke;
+    cursor: help;
+    outline: none;
+    transition: stroke 160ms var(--ease-out);
+  }
+  .hit:hover,
+  .hit[aria-expanded='true'] {
+    stroke: rgb(241 240 238 / 0.08);
+  }
+  .hit:focus-visible {
+    stroke: rgb(241 240 238 / 0.2);
+  }
+  .commit,
+  .dot.commit {
+    fill: var(--ink);
+  }
+  .dot {
+    fill: var(--surface);
+    stroke: var(--ink);
+    stroke-width: 1.75;
+  }
+  .hash,
+  .ref {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    fill: var(--ink-muted);
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+  }
+  .ref {
+    fill: var(--ink);
+  }
+  .ref-agent {
+    font-weight: 600;
+  }
+  .bend {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .node {
+    fill: var(--ink);
+    stroke: var(--surface);
+    stroke-width: 3;
+    paint-order: stroke;
+  }
+  .halo {
+    fill: none;
+    stroke: var(--amber);
+    stroke-width: 2.5;
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out);
+  }
+  .tick {
+    stroke: var(--amber);
+    stroke-width: 5;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out);
+  }
+  :global([data-state='conflict']) .tick,
+  :global([data-state='conflict']) .halo {
+    opacity: 1;
+  }
+  /* Below 640 px the graph is drawn at about 0.6x: hashes would be too
+     small to read (the lanes' logs still list them), names get bigger. */
+  @media (max-width: 639px) {
+    .hash {
+      display: none;
+    }
+    /* No room right of agent/rename on a phone: name it below-left. */
+    .ref-rename {
+      text-anchor: end;
+      transform: translate(-24px, 30px);
+    }
+    .ref {
+      font-size: 18px;
+      stroke-width: 7px;
+    }
+  }
+</style>

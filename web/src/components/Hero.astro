@@ -1,0 +1,521 @@
+---
+import { COMMITS, firstCheck, snapshots } from '../data/gate';
+import { metrics } from '../data/metrics';
+
+const detection = metrics.firstDetection.toFixed(2);
+
+// What travels the ring: every snapshot Enodia took of the two agents in the
+// recorded run, in the order it took them, then each agent's commit, with a
+// round icon (an agent's terminal, a branch, a merge) after every second one.
+// All of them share one circular orbit, so they share one speed and their
+// even spacing never changes (hero-motion.ts). Every 12 s the first check's
+// two snapshots turn amber.
+const taken = [...snapshots['agent/rename'], ...snapshots['agent/ctx']].sort((a, b) => a.at.localeCompare(b.at));
+const pair: string[] = [firstCheck.a.snapshot, firstCheck.b.snapshot];
+if (!pair.every((hash) => taken.some((s) => s.hash === hash))) {
+  throw new Error(`Hero: the first check's snapshots (${pair.join(', ')}) are not in the run's snapshots`);
+}
+const hashes = [...taken.map((s) => s.hash), COMMITS['agent/rename'], COMMITS['agent/ctx']];
+const glyphs = ['terminal', 'branch', 'merge'] as const;
+type Body = { hash: string; conflict: boolean } | { glyph: (typeof glyphs)[number] };
+const bodies: Body[] = [];
+hashes.forEach((hash, k) => {
+  bodies.push({ hash, conflict: pair.includes(hash) });
+  if (k % 2 === 1) bodies.push({ glyph: glyphs[((k - 1) / 2) % glyphs.length] });
+});
+const step = 360 / bodies.length;
+const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 360 }));
+---
+
+<section class="hero" id="top" data-hero aria-labelledby="hero-title">
+  <div class="hero-art" aria-hidden="true">
+    <svg class="arc arc-desktop" viewBox="0 0 1440 900" preserveAspectRatio="xMaxYMax slice">
+      <defs>
+        <radialGradient id="track-fill" gradientUnits="userSpaceOnUse" cx="1560" cy="910" r="930">
+          <stop offset="0.849" stop-color="#141923"></stop>
+          <stop offset="1" stop-color="#202739"></stop>
+        </radialGradient>
+        <filter id="track-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="20"></feGaussianBlur>
+        </filter>
+        <radialGradient id="mobile-track-fill" gradientUnits="userSpaceOnUse" cx="495" cy="-100" r="247">
+          <stop offset="0.84" stop-color="#141923"></stop>
+          <stop offset="1" stop-color="#202739"></stop>
+        </radialGradient>
+      </defs>
+      <circle cx="1560" cy="910" r="860" fill="none" stroke="#6d7db0" stroke-opacity="0.07" stroke-width="160" filter="url(#track-glow)"></circle>
+      <circle cx="1560" cy="910" r="860" fill="none" stroke="url(#track-fill)" stroke-width="140"></circle>
+    </svg>
+    <svg class="arc arc-mobile" viewBox="0 0 375 220" preserveAspectRatio="xMaxYMin slice">
+      <circle cx="495" cy="-100" r="220" fill="none" stroke="url(#mobile-track-fill)" stroke-width="54"></circle>
+    </svg>
+  </div>
+
+  <div class="motion-layer" aria-hidden="true">
+    {
+      travelers.map((t) =>
+        'hash' in t ? (
+          <div class="traveler" data-traveler data-start={t.start} data-conflict={t.conflict ? 'true' : undefined}>
+            <span class="face snap" translate="no">
+              <svg viewBox="0 0 16 16" focusable="false">
+                <circle cx="8" cy="8" r="3"></circle>
+                <path d="M1 8h4M11 8h4"></path>
+              </svg>
+              {t.hash}
+            </span>
+          </div>
+        ) : (
+          <div class="traveler" data-traveler data-start={t.start}>
+            <span class="trail" aria-hidden="true"></span>
+            <span class="face disc">
+              <svg viewBox="0 0 32 32" focusable="false">
+                {t.glyph === 'terminal' && <path d="m8 10 7 6-7 6M18 22h7"></path>}
+                {t.glyph === 'branch' && (
+                  <>
+                    <path d="M16 7v18M16 12h5a4 4 0 0 1 4 4v1M16 12h-5a4 4 0 0 0-4 4v1"></path>
+                    <circle cx="16" cy="7" r="2"></circle>
+                    <circle cx="7" cy="22" r="2"></circle>
+                    <circle cx="25" cy="22" r="2"></circle>
+                  </>
+                )}
+                {t.glyph === 'merge' && <path d="M8 9v5a7 7 0 0 0 7 7h2m-2-14v5a7 7 0 0 1-7 7m10-2 4 4-4 4"></path>}
+              </svg>
+            </span>
+          </div>
+        ),
+      )
+    }
+  </div>
+
+  <div class="hero-inner">
+    <div class="copy">
+      <h1 id="hero-title" data-enter style="--enter-delay: 0ms">
+        <span>Run AI agents in parallel.</span>
+        <span>Catch conflicts before merge.</span>
+      </h1>
+      <p class="intro" data-enter style="--enter-delay: 160ms">Enodia watches every coding agent you run and flags conflicts before they reach your merge.</p>
+      <a class="primary" href="#install" data-enter style="--enter-delay: 240ms">Get started</a>
+    </div>
+
+    <div class="metrics" aria-label="Measured Enodia metrics">
+      <div class="metric"><strong>{detection}s</strong><span>Conflict detection</span></div>
+      <div class="metric"><strong>{metrics.memory.shown} MB</strong><span>Memory footprint</span></div>
+      <div class="metric"><strong>0</strong><span>Files Enodia edits</span></div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import '../scripts/hero-motion';
+</script>
+
+<style>
+  .hero {
+    position: relative;
+    z-index: 1;
+    min-height: min(120svh, 1152px);
+    padding: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background: radial-gradient(1100px 760px at 28% 34%, #131823 0%, var(--paper) 60%, var(--paper-deep) 100%);
+    /* The copy is sized and placed in the ring's own units, so text and ring
+       keep their proportions at every size. --ring is the ring's scale in px
+       per unit: it is drawn 1440x900 units and fills the screen's height up
+       to 900px (.arc-desktop). --margin is the copy column's side margin
+       (the column is 1200px wide at most); --reach runs from the copy's left
+       edge to the hero's right edge, where the ring is pinned. A hero taller
+       than the ring's 900px shares the extra height above and below the
+       copy (--drop), so the copy's centre stays at the same height. */
+    container-type: inline-size;
+    --ring: min(100svh / 900, 1px);
+    --margin: calc(50cqw - min(600px, 50cqw - 24px));
+    --reach: calc(100cqw - var(--margin));
+    --drop: calc(max(0px, min(100svh, 1152px) - 900px) / 2);
+  }
+  .hero-art {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .arc {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: block;
+  }
+  .arc-desktop {
+    width: min(1440px, 160svh);
+    height: min(900px, 100svh);
+    overflow: visible;
+  }
+  @media (min-width: 1024px) and (orientation: landscape) {
+    .arc-desktop {
+      top: 0;
+      bottom: auto;
+    }
+  }
+  .arc-mobile {
+    display: none;
+  }
+  .motion-layer {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  /* Each run artifact moves as a single object and fades near the copy. */
+  .traveler {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .trail {
+    position: absolute;
+    top: -32px;
+    left: 0;
+    z-index: 0;
+    width: 168px;
+    height: 64px;
+    clip-path: polygon(0 50%, 14% 24%, 38% 12%, 69% 24%, 100% 50%, 69% 76%, 38% 88%, 14% 76%);
+    background: linear-gradient(90deg, rgb(38 45 69 / 0.76) 0%, rgb(38 45 69 / 0.58) 24%, rgb(38 45 69 / 0.32) 58%, rgb(38 45 69 / 0) 100%);
+    filter: blur(14px);
+    transform-origin: 0 50%;
+    will-change: transform;
+  }
+  .snap {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 14px 0 11px;
+    border: 1px solid rgb(236 234 230 / 0.18);
+    border-radius: 999px;
+    background: #232a3f;
+    box-shadow: 0 8px 22px var(--shadow);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    transition: border-color 250ms var(--ease-out), color 250ms var(--ease-out);
+  }
+  .snap svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: #8f9fd8;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    transition: stroke 250ms var(--ease-out);
+  }
+  .disc {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    width: 64px;
+    height: 64px;
+    place-items: center;
+    border: 1px solid rgb(236 234 230 / 0.14);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #4a5580, #2a3252 72%);
+    box-shadow: 0 10px 24px var(--shadow);
+    transform: translate(-50%, -50%);
+    z-index: 1;
+  }
+  .disc svg {
+    width: 26px;
+    height: 26px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .traveler[data-alert='true'] .snap {
+    border-color: rgb(243 128 92 / 0.8);
+    color: #fff;
+  }
+  .traveler[data-alert='true'] .snap svg {
+    stroke: var(--amber-ink);
+  }
+  .hero-inner {
+    position: relative;
+    z-index: 6;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'copy';
+    align-content: start;
+    width: min(1200px, calc(100% - 48px));
+    min-height: min(120svh, 1152px);
+    margin-inline: auto;
+    padding-top: calc(max(128px, 168 * var(--ring)) + var(--drop));
+    padding-bottom: 24px;
+  }
+  .copy {
+    position: relative;
+    z-index: 6;
+    grid-area: copy;
+  }
+  /* At most 84 ring units. The longer line, "Catch conflicts before
+     merge." (12.24em at this weight: re-measure if the wording changes),
+     ends at least 80 units short of the ring, measured square to the band:
+     at that line's foot the band's outer edge, gap included, lies 700 units
+     in from the hero's right edge, and it moves in by at most the drop. */
+  h1 {
+    margin-top: 0;
+    color: #fff;
+    font-size: min(84 * var(--ring), (var(--reach) - 700 * var(--ring) - var(--drop)) / 12.24);
+    font-weight: 400;
+    letter-spacing: -0.03em;
+    line-height: 1.02;
+  }
+  h1 span {
+    display: block;
+    white-space: nowrap;
+  }
+  /* Never so wide that it reaches the ring: 780 units, gap included, at the
+     foot of a three-line intro, where the band moves in by at most half
+     the drop. */
+  .intro {
+    max-width: min(25em, var(--reach) - 780 * var(--ring) - var(--drop) / 2);
+    margin-top: max(20px, 28 * var(--ring));
+    color: var(--chip-ink);
+    font-size: max(18px, 21 * var(--ring));
+    font-weight: 400;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: max(44px, 52 * var(--ring));
+    margin-top: max(28px, 36 * var(--ring));
+    padding: 0 max(22px, 28 * var(--ring));
+    border: 1px solid #c94320;
+    border-radius: 5px;
+    background: #c94320;
+    color: #fff;
+    font-size: max(12px, 14 * var(--ring));
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-decoration: none;
+    text-transform: uppercase;
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+  .primary:hover {
+    border-color: #b83d20;
+    background: #b83d20;
+    transform: translateY(-1px);
+  }
+  .primary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+  /* Deep in the ring's hole, pinned to the ring rather than to the copy:
+     the right edge 160 units in from the hero's right edge, the top 400
+     units down (plus the drop). The band's inner edge then stays over 100
+     units away at every size. */
+  .metrics {
+    position: absolute;
+    z-index: 5;
+    top: calc(400 * var(--ring) + var(--drop));
+    right: calc(160 * var(--ring) - var(--margin));
+    display: grid;
+    gap: max(14px, 20 * var(--ring));
+  }
+  .metric {
+    display: flex;
+    flex-direction: column;
+  }
+  .metric strong {
+    color: var(--ink);
+    font-size: max(30px, 44 * var(--ring));
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric span {
+    margin-top: 6px;
+    color: var(--chip-ink);
+    font-size: max(13px, 15 * var(--ring));
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  [data-enter] {
+    opacity: 1;
+    transform: none;
+  }
+  /* The entrance holds its first frame through the delay and leaves nothing
+     behind: no transform stays on the text, so it renders as crisply as
+     static text. */
+  [data-entered='true'] [data-enter] {
+    animation: rise-in 500ms var(--ease-out) backwards;
+    animation-delay: var(--enter-delay, 0ms);
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  /* Desktops: one screen, but never so short that the copy is cut off.
+     (After the base rules, which it overrides.) */
+  @media (min-width: 1024px) and (orientation: landscape) {
+    .hero,
+    .hero-inner {
+      min-height: clamp(680px, 100svh, 1152px);
+    }
+  }
+  /* Tablets, and portrait screens of any width: the ring sits below the
+     copy, drawn 1008px wide (0.7 of its 1440 units). */
+  @media (min-width: 768px) and (max-width: 1023px), (min-width: 1024px) and (orientation: portrait) {
+    /* Tall enough, even in a short window, that the ring (pinned to the
+       hero's foot) stays well below the metrics. */
+    .hero {
+      --ring: 0.7px;
+      min-height: 1200px;
+    }
+    .arc-desktop {
+      width: 1008px;
+      height: 630px;
+    }
+    .hero-inner {
+      min-height: 1200px;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      grid-template-areas: 'copy' 'metrics';
+      width: calc(100% - 48px);
+      padding-top: 144px;
+      padding-bottom: 44px;
+    }
+    /* Keep both full headline lines clear of the arc at tablet widths. */
+    h1 {
+      font-size: min(84 * var(--ring), (100cqw - 48px) / 13.5);
+    }
+    .intro {
+      max-width: 25em;
+    }
+    .metrics {
+      position: relative;
+      top: auto;
+      right: auto;
+      grid-area: metrics;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      margin-top: 48px;
+    }
+    .metric {
+      min-height: 56px;
+    }
+    .metric strong {
+      font-size: 30px;
+    }
+    .metric span {
+      font-size: 14px;
+    }
+  }
+  @media (max-width: 767px) {
+    .hero {
+      min-height: 0;
+    }
+    .arc-desktop {
+      display: none;
+    }
+    .arc-mobile {
+      top: 0;
+      right: 0;
+      display: block;
+      width: 100%;
+      height: 220px;
+    }
+    /* On phones the arc lies wholly in the nav's corner: no traveller could
+       move along it without crossing the nav, so none is shown. */
+    .motion-layer {
+      display: none;
+    }
+    .hero-inner {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      grid-template-areas: 'copy' 'metrics';
+      width: calc(100% - 48px);
+      min-height: 0;
+      padding-top: 132px;
+      padding-bottom: 56px;
+    }
+    h1 {
+      font-size: clamp(30px, 8vw, 38px);
+      letter-spacing: -0.04em;
+      line-height: 1.04;
+      text-wrap: wrap;
+    }
+    h1 span {
+      white-space: normal;
+    }
+    .intro {
+      max-width: none;
+      margin-top: 16px;
+      font-size: 17px;
+      line-height: 1.5;
+    }
+    .primary {
+      min-height: 44px;
+      margin-top: 22px;
+      padding: 0 22px;
+      font-size: 12px;
+    }
+    .metrics {
+      position: relative;
+      top: auto;
+      right: auto;
+      grid-area: metrics;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 44px;
+    }
+    .metric {
+      min-height: 48px;
+    }
+    .metric strong {
+      font-size: 23px;
+    }
+    .metric span {
+      max-width: 110px;
+      margin-top: 5px;
+      font-size: 12px;
+      line-height: 16px;
+      white-space: normal;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero[data-entered='true'] [data-enter] {
+      opacity: 1;
+      transform: none;
+      animation: none !important;
+    }
+    .primary {
+      transition: none;
+    }
+    .snap,
+    .snap svg {
+      transition: none;
+    }
+  }
+</style>
