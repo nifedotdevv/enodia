@@ -64,7 +64,7 @@ func TestVersionOutput(t *testing.T) {
 }
 
 // isolate points the daemon's runtime and state folders at temp folders.
-func isolate(t *testing.T) {
+func isolate(t testing.TB) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "enodia-cli-") // short: the socket path has a length limit
 	if err != nil {
