@@ -282,6 +282,9 @@ func TestUpStatusDown(t *testing.T) {
 			t.Errorf("log should contain %q:\n%s", s, log)
 		}
 	}
+	if strings.Contains(string(log), "hooks will not find") {
+		t.Errorf("the daemon says hooks will not find it:\n%s", log)
+	}
 	if strings.Contains(string(log), "DATA RACE") {
 		t.Errorf("the daemon process reported a data race:\n%s", log)
 	}

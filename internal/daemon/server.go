@@ -147,6 +147,12 @@ func Run(ctx context.Context, opts Options) error {
 		s.allowUID = *opts.allowUID
 	}
 	logger.Printf("watching %s (base %s), pid %d, socket %s", repo.Root, cfg.BaseBranch(), os.Getpid(), paths.Socket)
+	// Hooks find this daemon without git. If their walk would reach
+	// another repository, they would fail silently: say so here.
+	if hookRepo, err := FindRepoNoGit(opts.Dir); err != nil || hookRepo.CommonDir != repo.CommonDir {
+		logger.Printf("warning: hooks will not find this daemon: git says the repository is %s, but the hooks' own lookup from %s gives %q (%v)",
+			repo.CommonDir, opts.Dir, hookRepo.CommonDir, err)
+	}
 	err = s.serve(ctx, cfg)
 	// In this order: remove the socket, release the lock (a new daemon may
 	// start from here on), then tell clients waiting on shutdown that the
