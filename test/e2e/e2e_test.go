@@ -140,10 +140,16 @@ func newHarness(t *testing.T) *harness {
 // enodia runs the real binary in the main worktree.
 func (h *harness) enodia(args ...string) (stdout, stderr string, code int) {
 	h.t.Helper()
+	return h.enodiaIn(h.r.Dir, args...)
+}
+
+// enodiaIn runs the real binary in dir.
+func (h *harness) enodiaIn(dir string, args ...string) (stdout, stderr string, code int) {
+	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir, cmd.Env = h.r.Dir, h.env
+	cmd.Dir, cmd.Env = dir, h.env
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
@@ -446,6 +452,95 @@ func TestGate(t *testing.T) {
 	}
 	record("", 0, fmt.Sprintf("     (and %d daemon results, none without a conflict)", results))
 	h.checkExit(1)
+}
+
+// claimOf returns "agent(kind)" for the claim on f, or "".
+func claimOf(st daemon.Status, f string) string {
+	for _, c := range st.Claims {
+		if c.File == f {
+			return c.Agent.Name + "(" + c.Kind + ")"
+		}
+	}
+	return ""
+}
+
+// TestClaims runs claims with the real binary: enodia init, a first-change
+// claim, enodia claim and a refusal, status, enodia down and up with the
+// claims read back from git, and a claim passing on when its owner's
+// change is gone. No ref outside refs/enodia/ moves, and refs/enodia/
+// holds only the claims log.
+func TestClaims(t *testing.T) {
+	h := newHarness(t)
+	out, errOut, code := h.enodia("init")
+	if code != 0 || !strings.Contains(out, "claims log refs/enodia/claims created") {
+		t.Fatalf("enodia init: exit %d\n%s%s", code, out, errOut)
+	}
+	before := h.gitState()
+	h.up()
+
+	start := time.Now()
+	h.r.Write(h.a, file, calc(map[int]string{3: "func f03() int { return 300 } // A"}))
+	_, took, _ := h.poll("A's first-change claim", start, func(st daemon.Status) bool { return claimOf(st, file) == "feat/a(first_change)" })
+	t.Logf("edit -> first-change claim in enodia status: %s", took.Round(time.Millisecond))
+	h.r.Write(h.b, file, calc(map[int]string{17: "func f17() int { return -17 } // B"}))
+	st, _, _ := h.poll("the overlap", time.Now(), func(st daemon.Status) bool { return len(overlapOf(st, file)) == 2 })
+	if got := claimOf(st, file); got != "feat/a(first_change)" {
+		t.Fatalf("after B changes %s too, its claim is %q; want A's", file, got)
+	}
+	since := st.Claims[0].Since
+
+	claimed := time.Now()
+	if out, errOut, code := h.enodiaIn(filepath.Join(h.a), "claim", "docs/PLAN.md"); code != 0 || !strings.Contains(out, "claimed  docs/PLAN.md") {
+		t.Fatalf("enodia claim in A's worktree: exit %d\n%s%s", code, out, errOut)
+	}
+	if out, _, code := h.enodiaIn(h.b, "claim", file); code != 1 || !strings.Contains(out, "taken  "+file+"  feat/a, first change since") {
+		t.Errorf("enodia claim of A's file in B's worktree: exit %d, want 1\n%s", code, out)
+	}
+	if _, errOut, code := h.enodia("claim", file); code != 1 || !strings.Contains(errOut, "not in an agent's worktree") {
+		t.Errorf("enodia claim in the main checkout: exit %d\n%s", code, errOut)
+	}
+	st, _, _ = h.poll("the claims written", time.Now(), func(st daemon.Status) bool {
+		return st.Daemon.ClaimsLog.Pending == 0 && claimOf(st, "docs/PLAN.md") != "" && st.Daemon.ClaimsLog.Written != nil && st.Daemon.ClaimsLog.Written.After(claimed)
+	})
+	t.Logf("enodia claim -> refs/enodia/claims written: %s (gathered for up to 1 s)", st.Daemon.ClaimsLog.Written.Sub(claimed).Round(time.Millisecond))
+	out, _, _ = h.enodia("status")
+	for _, s := range []string{"Claims (2)", "calc.go       feat/a  first change", "docs/PLAN.md  feat/a  explicit"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("enodia status should contain %q:\n%s", s, out)
+		}
+	}
+
+	// Restart: the next daemon reads the claims back from git.
+	h.down()
+	logged := h.r.Run(h.r.Dir, "cat-file", "blob", "refs/enodia/claims:claims.json")
+	for _, s := range []string{`"path": "calc.go"`, `"path": "docs/PLAN.md"`} {
+		if !strings.Contains(logged, s) {
+			t.Errorf("claims.json after enodia down should contain %s:\n%s", s, logged)
+		}
+	}
+	h.up()
+	st = h.status()
+	if got := []string{claimOf(st, file), claimOf(st, "docs/PLAN.md")}; !equal(got, []string{"feat/a(first_change)", "feat/a(explicit)"}) || len(st.Claims) != 2 {
+		t.Fatalf("claims after a restart = %q\n%s", got, describe(st))
+	}
+	if !st.Claims[0].Since.Equal(since) {
+		t.Errorf("calc.go claimed since %v after the restart, want %v", st.Claims[0].Since, since)
+	}
+
+	// A drops its change: the claim passes to B, which still changes the file.
+	start = time.Now()
+	h.r.Write(h.a, file, calc(nil))
+	_, took, _ = h.poll("the claim passing to B", start, func(st daemon.Status) bool { return claimOf(st, file) == "feat/b(first_change)" })
+	t.Logf("owner's change undone -> claim passed on: %s", took.Round(time.Millisecond))
+	h.down()
+
+	if after := h.gitState(); after != before {
+		t.Errorf("a ref outside refs/enodia/ moved:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	if refs := h.r.Run(h.r.Dir, "for-each-ref", "--format=%(refname)", "refs/enodia/"); refs != "refs/enodia/claims" {
+		t.Errorf("refs under refs/enodia/: %q, want only the claims log", refs)
+	}
+	t.Logf("claims log: %s commits", h.r.Run(h.r.Dir, "rev-list", "--count", "refs/enodia/claims"))
 }
 
 func equal(a, b []string) bool {

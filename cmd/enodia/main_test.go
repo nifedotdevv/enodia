@@ -35,10 +35,13 @@ func TestRunExitCodes(t *testing.T) {
 		{[]string{}, 2},
 		{[]string{"bogus"}, 2},
 		{[]string{"watch"}, 2},
-		{[]string{"init"}, 1},
-		{[]string{"claim", "main.go"}, 1},
-		{[]string{"install", "claude-code"}, 1},
+		// Only usage errors for init and claim: run here, they would find
+		// this real repository (TestInit and TestClaim use temp repos).
+		{[]string{"init", "extra"}, 2},
 		{[]string{"claim"}, 2},
+		{[]string{"claim", "--release"}, 2},
+		{[]string{"claim", "--bogus", "x.go"}, 2},
+		{[]string{"install", "claude-code"}, 1},
 		{[]string{"up", "--bogus"}, 2},
 		{[]string{"up", "extra"}, 2},
 		{[]string{"down", "extra"}, 2},
@@ -124,8 +127,13 @@ func TestPrintStatus(t *testing.T) {
 			{Type: "content", File: "shared.go", A: b, B: a},
 			{Type: "modify/delete", File: "old.go", A: a, B: daemon.AgentRef{ID: "base:main", Name: "main", Base: true}},
 		},
+		Claims: []daemon.ClaimStatus{
+			{File: "api/routes.go", Agent: b, Kind: daemon.ClaimExplicit, Since: *at(20 * time.Minute)},
+			{File: "shared.go", Agent: a, Kind: daemon.ClaimFirstChange, Since: *at(4 * time.Minute)},
+		},
 		Daemon: daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second),
-			Hooks: &daemon.HookStats{Calls: 1204, P50Ms: 0.031, P99Ms: 0.142, MaxMs: 0.9}},
+			Hooks:     &daemon.HookStats{Calls: 1204, P50Ms: 0.031, P99Ms: 0.142, MaxMs: 0.9},
+			ClaimsLog: daemon.ClaimsLog{Ref: "refs/enodia/claims", Error: "moving refs/enodia/claims:\nfatal: x"}},
 	}
 	var out bytes.Buffer
 	printStatus(&out, st, now)
@@ -143,6 +151,11 @@ Overlaps (1)
 Conflicts (2)
   content        shared.go  feat/billing-ui x feat/payments
   modify/delete  old.go     feat/payments vs main
+
+Claims (2)
+  api/routes.go  feat/billing-ui  explicit      14:50:00 (20m ago)
+  shared.go      feat/payments    first change  15:06:00 (4m ago)
+  ! claims log refs/enodia/claims: moving refs/enodia/claims:\nfatal: x
 
 Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
 Hooks: 1204 calls, answered in 0.03 ms (p50), 0.14 ms (p99)
@@ -167,7 +180,7 @@ Hooks: 1204 calls, answered in 0.03 ms (p50), 0.14 ms (p99)
 
 	out.Reset()
 	printStatus(&out, daemon.Status{Repo: "/src/app", Base: "main", Daemon: daemon.DaemonStatus{PID: 1}}, now)
-	for _, s := range []string{"still taking first snapshots and merge checks", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "no merge checks yet"} {
+	for _, s := range []string{"still taking first snapshots and merge checks", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "Claims: none", "no merge checks yet"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("empty status should contain %q:\n%s", s, out.String())
 		}
