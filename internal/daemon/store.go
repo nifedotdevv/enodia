@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nifedotdevv/enodia/internal/claims"
 	"github.com/nifedotdevv/enodia/internal/merge"
 	"github.com/nifedotdevv/enodia/internal/watcher"
 )
@@ -30,7 +32,22 @@ type store struct {
 	lastCheck time.Time
 	lastError string
 
+	// Claims are kept here too, so claim and status requests are answered
+	// from memory; the server's claims writer takes the pending events
+	// and writes them to the log.
+	claims    *claims.Tracker
+	claimsLog claimsLogState
+	notify    func() // tells the claims writer there are events to write; nil if there is none
+
 	hooks hookTimes // its own lock: recording never waits on a status
+}
+
+// claimsLogState is what the store knows about the claims log in git.
+type claimsLogState struct {
+	commit   string    // where the ref was when last read or written
+	written  time.Time // when this daemon last wrote it
+	err      string    // the last failure, until the next success
+	disabled bool      // the log could not be read at start: claims stay in memory
 }
 
 type agentState struct {
@@ -48,7 +65,8 @@ type agentState struct {
 // uptime leave out the time asleep and disagree with every other time in
 // status.
 func newStore(repo, base, version string, pid int, started time.Time) *store {
-	return &store{repo: repo, base: base, version: version, repoRoot: resolve(repo), pid: pid, started: started.Round(0), agents: map[string]*agentState{}}
+	return &store{repo: repo, base: base, version: version, repoRoot: resolve(repo), pid: pid, started: started.Round(0),
+		agents: map[string]*agentState{}, claims: claims.NewTracker()}
 }
 
 // apply folds one engine result into the state.
@@ -59,12 +77,19 @@ func (s *store) apply(r watcher.Result) {
 	case watcher.ResultUpdated:
 		a := s.agent(r.Agent)
 		a.changes, a.modified, a.seen, a.err = r.Changes, r.Modified, r.Time, ""
+		s.claims.Changed(claimAgent(r.Agent), changedPaths(r.Changes), r.Time)
 	case watcher.ResultRemoved:
 		delete(s.agents, r.Agent.ID)
+		s.claims.Removed(r.Agent.ID, r.Time)
 	case watcher.ResultChecked:
 		s.lastCheck = r.Time
 	case watcher.ResultReady:
 		s.ready = true
+		live := make(map[string]bool, len(s.agents))
+		for id := range s.agents {
+			live[id] = true
+		}
+		s.claims.Ready(live, r.Time)
 	case watcher.ResultError:
 		msg := "unknown error"
 		if r.Err != nil {
@@ -77,6 +102,33 @@ func (s *store) apply(r watcher.Result) {
 		}
 	}
 	s.overlaps, s.conflicts = r.Overlaps, r.Conflicts
+	s.claimsChanged()
+}
+
+// claimAgent names a for the claims log.
+func claimAgent(a watcher.Agent) claims.Agent {
+	return claims.Agent{ID: a.ID, Name: a.Name, Branch: strings.TrimPrefix(a.Worktree.Branch, "refs/heads/")}
+}
+
+// changedPaths lists every file the changes touch, a rename's old path
+// included.
+func changedPaths(changes []watcher.FileChange) []string {
+	paths := make([]string, 0, len(changes))
+	for _, c := range changes {
+		paths = append(paths, c.Path)
+		if c.OldPath != "" {
+			paths = append(paths, c.OldPath)
+		}
+	}
+	return paths
+}
+
+// claimsChanged wakes the claims writer if there are events to write.
+// The caller holds s.mu.
+func (s *store) claimsChanged() {
+	if s.claims.Pending() > 0 && s.notify != nil {
+		s.notify()
+	}
 }
 
 // agent returns the state for a, creating it, and records a's latest
@@ -135,12 +187,7 @@ func (s *store) checkEdit(req CheckEditRequest) CheckEdit {
 	defer s.mu.RUnlock()
 	ans := CheckEdit{Ready: s.ready, Changes: []AgentChange{}, Conflicts: []ConflictStatus{}}
 
-	var caller *agentState
-	for _, a := range s.agents {
-		if _, ok := within(a.root, req.Cwd); ok && (caller == nil || len(a.root) > len(caller.root)) {
-			caller = a
-		}
-	}
+	caller := s.callerOf(req.Cwd)
 	if caller != nil {
 		ans.Agent = &AgentRef{ID: caller.agent.ID, Name: caller.agent.Name}
 	}
@@ -162,6 +209,10 @@ func (s *store) checkEdit(req CheckEditRequest) CheckEdit {
 		return ans
 	}
 	ans.File = file
+	if c, ok := s.claims.On(file); ok {
+		cs := s.claimStatus(c)
+		ans.Claim = &cs
+	}
 
 	for _, a := range s.agents {
 		for _, c := range a.changes {
@@ -191,6 +242,158 @@ func (s *store) checkEdit(req CheckEditRequest) CheckEdit {
 		}
 	}
 	return ans
+}
+
+// callerOf returns the agent whose worktree holds dir: the deepest one,
+// since worktrees can nest. The caller holds s.mu.
+func (s *store) callerOf(dir string) *agentState {
+	var caller *agentState
+	for _, a := range s.agents {
+		if _, ok := within(a.root, dir); ok && (caller == nil || len(a.root) > len(caller.root)) {
+			caller = a
+		}
+	}
+	return caller
+}
+
+// fileIn returns path relative to a's worktree, if the deepest worktree
+// holding path is a's and path names a file there: not the worktree
+// itself, and nothing in .git. The caller holds s.mu.
+func (s *store) fileIn(a *agentState, path string) (string, bool) {
+	file, depth := "", -1
+	owner := ""
+	try := func(root string) {
+		if rel, ok := within(root, path); ok && len(root) > depth {
+			file, depth, owner = rel, len(root), root
+		}
+	}
+	try(s.repoRoot)
+	for _, other := range s.agents {
+		try(other.root)
+	}
+	if owner != a.root || file == "" || file == ".git" || strings.HasPrefix(file, ".git/") {
+		return "", false
+	}
+	return file, true
+}
+
+// claimResults maps the tracker's results to the protocol's.
+var claimResults = map[string]string{
+	claims.Claimed:     ClaimClaimed,
+	claims.Already:     ClaimAlready,
+	claims.Taken:       ClaimTaken,
+	claims.Released:    ClaimReleased,
+	claims.NotClaimed:  ClaimNotClaimed,
+	claims.WhileChange: ClaimWhileChange,
+}
+
+// claim makes or releases explicit claims for the agent whose worktree
+// holds the caller's folder. It answers from memory; the claims writer
+// puts the change in the log within a second.
+func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	caller := s.callerOf(req.Cwd)
+	if caller == nil {
+		return Claim{}, &Error{Code: CodeNotAgent, Message: fmt.Sprintf("%s is not in an agent's worktree", req.Cwd)}
+	}
+	ans := Claim{Agent: AgentRef{ID: caller.agent.ID, Name: caller.agent.Name}, Results: make([]ClaimResult, len(req.Paths))}
+	var files []string
+	var at []int // each file's index in the results
+	for i, p := range req.Paths {
+		ans.Results[i].Path = p
+		file, ok := s.fileIn(caller, p)
+		if !ok {
+			ans.Results[i].Result = ClaimOutside
+			continue
+		}
+		ans.Results[i].File = file
+		files, at = append(files, file), append(at, i)
+	}
+	var outcomes []claims.Outcome
+	if req.Release {
+		outcomes = s.claims.Release(claimAgent(caller.agent), files, now)
+	} else {
+		outcomes = s.claims.Claim(claimAgent(caller.agent), files, now)
+	}
+	for k, o := range outcomes {
+		r := &ans.Results[at[k]]
+		r.Result = claimResults[o.Result]
+		if o.Claim != nil {
+			cs := s.claimStatus(*o.Claim)
+			r.Claim = &cs
+		}
+	}
+	s.claimsChanged()
+	return ans, nil
+}
+
+// claimStatus shows a claim with its agent's current name, if the agent
+// is still here. The caller holds s.mu.
+func (s *store) claimStatus(c claims.Claim) ClaimStatus {
+	ref := AgentRef{ID: c.Agent.ID, Name: c.Agent.Name}
+	if a, ok := s.agents[c.Agent.ID]; ok {
+		ref.Name = a.agent.Name
+	}
+	return ClaimStatus{File: c.Path, Agent: ref, Branch: c.Agent.Branch, Kind: c.Kind, Since: c.Since}
+}
+
+// loadClaims starts from the claims read from the log at commit.
+func (s *store) loadClaims(commit string, cs []claims.Claim) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claims.Load(cs)
+	s.claimsLog.commit = commit
+}
+
+// claimsUnreadable records that the log could not be read at start, so
+// it is never written: claims stay in memory until the daemon restarts.
+func (s *store) claimsUnreadable(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claimsLog.disabled = true
+	s.claimsLog.err = err.Error() + "; claims are kept in memory only"
+}
+
+// takeClaims hands the claims writer the pending events, every live
+// claim, and the commit to write on top of. ok is false when there is
+// nothing to write, or the log cannot be written.
+func (s *store) takeClaims() (batch []claims.Event, live []claims.Claim, old string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claimsLog.disabled || s.claims.Pending() == 0 {
+		return nil, nil, "", false
+	}
+	return s.claims.Take(), s.claims.Claims(), s.claimsLog.commit, true
+}
+
+// claimsWritten records a successful write.
+func (s *store) claimsWritten(commit string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claimsLog.commit, s.claimsLog.written, s.claimsLog.err = commit, at.Round(0), ""
+}
+
+// claimsFailed puts a batch that could not be written back in front of
+// the pending events, for the next try.
+func (s *store) claimsFailed(batch []claims.Event, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claims.Requeue(batch)
+	s.claimsLog.err = err.Error()
+}
+
+// rebaseClaims builds on a log something else moved to commit: its claims
+// win, and batch and the newer pending events are applied on top.
+func (s *store) rebaseClaims(commit string, theirs []claims.Claim, batch []claims.Event, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	live := make(map[string]bool, len(s.agents))
+	for id := range s.agents {
+		live[id] = true
+	}
+	s.claims.Rebase(theirs, batch, live, now)
+	s.claimsLog.commit = commit
 }
 
 // hookWindow is how many recent check_edit requests the timings cover.
@@ -253,11 +456,20 @@ func (s *store) status(now time.Time) Status {
 		Agents:    []AgentStatus{},
 		Overlaps:  []OverlapStatus{},
 		Conflicts: []ConflictStatus{},
+		Claims:    []ClaimStatus{},
 		Daemon: DaemonStatus{
 			PID: s.pid, Version: s.version, Protocol: ProtocolVersion, Started: s.started,
 			UptimeSeconds: int64(now.Sub(s.started) / time.Second), LastError: s.lastError,
-			Hooks: s.hooks.stats(),
+			Hooks:     s.hooks.stats(),
+			ClaimsLog: ClaimsLog{Ref: claims.Ref, Commit: s.claimsLog.commit, Pending: s.claims.Pending(), Error: s.claimsLog.err},
 		},
+	}
+	if !s.claimsLog.written.IsZero() {
+		t := s.claimsLog.written
+		st.Daemon.ClaimsLog.Written = &t
+	}
+	for _, c := range s.claims.Claims() {
+		st.Claims = append(st.Claims, s.claimStatus(c))
 	}
 	if !s.lastCheck.IsZero() {
 		t := s.lastCheck

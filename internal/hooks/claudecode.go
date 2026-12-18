@@ -3,7 +3,6 @@ package hooks
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -100,7 +99,7 @@ func Ask(ctx context.Context, req daemon.CheckEditRequest) (daemon.CheckEdit, er
 		if !filepath.IsAbs(req.Path) {
 			req.Path = filepath.Join(cwd, req.Path)
 		}
-		req.Path = resolvePath(req.Path)
+		req.Path = daemon.ResolvePath(req.Path)
 	}
 	repo, err := daemon.FindRepoNoGit(cwd)
 	if err != nil {
@@ -144,25 +143,4 @@ func resolveCwd(cwd string) (string, error) {
 		return "", fmt.Errorf("hook cwd: %w", err)
 	}
 	return r, nil
-}
-
-// resolvePath resolves symlinks in path as far as it exists: a Write may
-// create the file, or even its folder.
-func resolvePath(path string) string {
-	path = filepath.Clean(path)
-	var rest []string
-	for dir := path; ; dir = filepath.Dir(dir) {
-		if r, err := filepath.EvalSymlinks(dir); err == nil {
-			for i := len(rest) - 1; i >= 0; i-- {
-				r = filepath.Join(r, rest[i])
-			}
-			return r
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return path
-		}
-		if filepath.Dir(dir) == dir {
-			return path
-		}
-		rest = append(rest, filepath.Base(dir))
-	}
 }

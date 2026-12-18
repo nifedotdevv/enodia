@@ -246,11 +246,16 @@ func (h *harness) envValue(key string) string {
 }
 
 // gitState is everything a merge or commit would change: every ref, each
-// worktree's HEAD, any merge in progress, and the number of commits.
+// worktree's HEAD, any merge in progress, and the number of commits. Refs
+// under refs/enodia/, Enodia's own, are left out.
 func (h *harness) gitState() string {
 	h.t.Helper()
 	var b strings.Builder
-	b.WriteString(h.r.Run(h.r.Dir, "for-each-ref", "--format=%(refname) %(objectname)"))
+	for _, line := range strings.Split(h.r.Run(h.r.Dir, "for-each-ref", "--format=%(refname) %(objectname)"), "\n") {
+		if !strings.HasPrefix(line, "refs/enodia/") {
+			b.WriteString(line + "\n")
+		}
+	}
 	for _, wt := range []string{h.r.Dir, h.a, h.b} {
 		fmt.Fprintf(&b, "\n%s HEAD %s", filepath.Base(wt), h.r.Run(wt, "rev-parse", "HEAD"))
 		for _, f := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"} {
@@ -259,7 +264,7 @@ func (h *harness) gitState() string {
 			}
 		}
 	}
-	b.WriteString("\ncommits " + h.r.Run(h.r.Dir, "rev-list", "--all", "--count"))
+	b.WriteString("\ncommits " + h.r.Run(h.r.Dir, "rev-list", "--exclude=refs/enodia/*", "--all", "--count"))
 	return b.String()
 }
 
