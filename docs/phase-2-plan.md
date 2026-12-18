@@ -338,6 +338,7 @@ Made with this plan, so the PRD and the plan agree:
 ## Safety rules this plan changes
 
 - **New git commands:** `hash-object -w --stdin`, `mktree` and `update-ref` (only under `refs/enodia/`, only with the expected old value), for the claims log. Enodia's writes stay inside git's object store and `refs/enodia/`.
+- **No repository hooks** (added in step 2.2): every git call sets `core.hooksPath` to the null device and `core.logAllRefUpdates=false`. A `reference-transaction` hook runs on every `update-ref` and can abort it, a `post-index-change` hook ran on every snapshot, and `logAllRefUpdates=always` would write a reflog for `refs/enodia/claims` outside `refs/enodia/`.
 - **File reads on the request path:** to re-check a conflict, the daemon reads the edited file in both worktrees. It never writes them, and still runs no git while answering.
 - **Writes by install:** `enodia install` and `uninstall`, run by the user, write the main checkout's `.claude/settings.local.json` and one line of `.git/info/exclude`. The daemon writes no file.
 - **Blocking is on by default** (`once`), limited to confirmed conflicts the agent hasn't been told about.

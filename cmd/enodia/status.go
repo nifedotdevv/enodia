@@ -56,8 +56,8 @@ func (c *cli) status(args []string) int {
 	return 0
 }
 
-// printStatus writes the human view: agents, overlaps, conflicts, then
-// one line on the daemon's health.
+// printStatus writes the human view: agents, overlaps, conflicts,
+// claims, then one line on the daemon's health.
 func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	header := fmt.Sprintf("%s (base %s)", clean(st.Repo), clean(st.Base))
 	if !st.Ready {
@@ -126,6 +126,21 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 			fmt.Fprintf(tw, "  %s\t%s\t%s %s %s\n", clean(cf.Type), clean(cf.File), clean(cf.A.Name), with, clean(cf.B.Name))
 		}
 		tw.Flush()
+	}
+	fmt.Fprintln(w)
+
+	if len(st.Claims) == 0 {
+		fmt.Fprintln(w, "Claims: none")
+	} else {
+		fmt.Fprintf(w, "Claims (%d)\n", len(st.Claims))
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, cl := range st.Claims {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", clean(cl.File), clean(cl.Agent.Name), kindName(cl.Kind), when(cl.Since, now))
+		}
+		tw.Flush()
+	}
+	if e := st.Daemon.ClaimsLog.Error; e != "" {
+		fmt.Fprintf(w, "  ! claims log %s: %s\n", clean(st.Daemon.ClaimsLog.Ref), clean(e))
 	}
 	fmt.Fprintln(w)
 

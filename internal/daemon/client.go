@@ -116,6 +116,20 @@ func (c *Client) CheckEdit(req CheckEditRequest) (CheckEdit, error) {
 	return *resp.CheckEdit, nil
 }
 
+// Claim claims files for the agent whose worktree holds req.Cwd, or
+// releases them. A folder in no agent's worktree gets an *Error with
+// CodeNotAgent.
+func (c *Client) Claim(req ClaimRequest) (Claim, error) {
+	resp, err := c.Do(Request{Type: TypeClaim, Claim: &req})
+	if err != nil {
+		return Claim{}, err
+	}
+	if resp.Claim == nil {
+		return Claim{}, errors.New("claim response has no claim")
+	}
+	return *resp.Claim, nil
+}
+
 // Shutdown asks the daemon to stop and waits, up to wait, until it has:
 // the daemon closes this connection only after removing its socket and
 // releasing its lock.

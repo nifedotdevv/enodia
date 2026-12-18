@@ -17,7 +17,9 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 
 `internal/gitx` is the only production code that runs git. Keep these rules when changing it:
 
-- **Allowlist.** Only these subcommands run: `worktree list`, `rev-parse`, `merge-base`, `diff`, `ls-files`, `status`, `read-tree`, `add`, `write-tree`, `merge-tree`, `cat-file`, `check-ignore`, `commit-tree`, and `config --get <key>` (read one key; every other `config` form is refused). Anything else, including global options before the subcommand (such as `-c`) and `diff --output`, is refused.
+- **Allowlist.** Only these subcommands run: `worktree list`, `rev-parse`, `merge-base`, `diff`, `ls-files`, `status`, `read-tree`, `add`, `write-tree`, `merge-tree`, `cat-file`, `check-ignore`, `commit-tree`, `hash-object -w --stdin`, `mktree` (stdin only, no `--missing`), `update-ref` (see below), and `config --get <key>` (read one key; every other `config` form is refused). Anything else, including global options before the subcommand (such as `-c`) and `diff --output`, is refused.
+- **`update-ref` only under `refs/enodia/`, only from an old value.** It runs only as `update-ref refs/enodia/<name> <new> <old>`, both full object IDs (old all zeros: the ref must not exist yet), with no options: it can never move a branch, delete a ref or overwrite a ref something else moved.
+- **No hooks, no reflogs.** Every call sets `core.hooksPath` to the null device and `core.logAllRefUpdates=false` through `GIT_CONFIG_PARAMETERS`: a `reference-transaction` hook would otherwise run on every `update-ref` (and can abort it), a `post-index-change` hook on every snapshot, and `logAllRefUpdates=always` would start a reflog under `.git/logs/refs/enodia/`. Callers add their own settings with `GIT_CONFIG_COUNT`.
 - **Temp index only.** `add` and `read-tree` run only when `GIT_INDEX_FILE` names an absolute path inside the system temp folder, so the real index is never written.
 - **`commit-tree` never signs.** It runs only with `--no-gpg-sign` and is refused with any `-S`/`--gpg-sign` flag, because `commit.gpgSign` would otherwise ask for a signing key's passphrase. Snapshot commits use a fixed `enodia` identity and date, so they never depend on the user's identity and the same input gives the same commit; they get no ref.
 - **Clean environment.** Inherited variables that redirect git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_*`/`VALUE_*` and similar) are stripped. Every call sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`, reads stdin only when the caller passes input (`gitx.Opts.Stdin`) and has a timeout (5 s by default, configurable per call with `gitx.Opts`; snapshots use 30 s).
@@ -35,13 +37,22 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Nothing waits on a check or a reader.** The coordinator never runs a merge check itself, so file events, snapshots and worktree changes carry on during a slow check. Results go through an outbox that never blocks: a slow reader gets fewer, newer results (latest state wins), never a stalled engine.
 - **Watch limits are errors, never a reason to poll.** `Engine.Run` returns an error wrapping `ErrWatchLimit` that says how to raise the limit.
 
+## Claims: `internal/claims`
+
+- **Claims only inform.** They go into status and (from step 2.3) warnings; a claim alone never blocks an edit.
+- **Two kinds, file level.** *First change:* the first agent whose snapshot changes a file (a rename's old path included) owns it until that change is gone or the agent is removed; the claim then passes to the agent that has been changing it longest (ties by name). *Explicit:* `enodia claim`, until `enodia claim --release` or the agent's removal; releasing passes the file on the same way. A file has at most one claim; a claim on a file another agent holds is refused with the holder's claim.
+- **Stored in one ref.** `refs/enodia/claims` points at an append-only chain of commits (Enodia's fixed identity, the real time, `commit-tree --no-gpg-sign`). Each tree has `claims.json` (version 1, every live claim, so a restart reads one commit) and `events.jsonl` (the events since the commit before, each with a random ID). A `claims.json` the daemon cannot read, or of a newer version, is never written over: claims then stay in memory and status shows the error.
+- **The daemon is the only writer.** It reads the log at start (before the first snapshots), writes at most once a second while claims change, and once at shutdown before releasing its lock. A write names the ref's old value; if something else moved the ref, the daemon reads it again, applies its unwritten events on top (dropping any that no longer change anything) and retries. `enodia init` creates the ref only if it is missing.
+- **Restart.** Loaded claims keep their owner while agents report again in any order; a first-change claim goes once its agent reports without that file; claims of agents that are gone go when the engine is ready. A restart that changes nothing writes nothing.
+- **Agents by worktree path.** A claim records the agent's ID (its worktree path), and its name and branch at the time; status shows the agent's current name.
+
 ## Daemon: `internal/daemon`
 
 - **One daemon per repository**, keyed by a hash of the shared `.git` folder, guarded by an flock on `<key>.lock`. The kernel drops a crashed daemon's lock, so a socket file found while holding the lock is stale and is removed.
 - **Files outside the repository.** Socket and lock in `$XDG_RUNTIME_DIR/enodia/` (fallback: a 0700 `enodia-<uid>` folder in the system temp folder); log in `$XDG_STATE_HOME/enodia/<key>/`. Folders 0700, socket 0600; a folder owned by another user is refused.
 - **Only this user.** On Linux every connection's peer user ID is checked (`SO_PEERCRED`). Never add a network listener.
-- **Answer from memory.** A store drains every engine result at once (so the engine never waits) and requests are answered from it alone: no git on the request path. Status must stay under 50 ms.
-- **Protocol: JSON lines with a version field `v`.** Add request types and fields without bumping `v`: both sides ignore unknown fields, a new type carries its arguments and answer in a field named after it, and an unknown type gets `unknown_type`. Bump `v` only for a change old clients cannot ignore.
+- **Answer from memory.** A store drains every engine result at once (so the engine never waits) and requests are answered from it alone, claims included: no git on the request path (the claims writer runs git on its own goroutine). Status must stay under 50 ms.
+- **Protocol: JSON lines with a version field `v`.** Add request types and fields without bumping `v`: both sides ignore unknown fields, a new type carries its arguments and answer in a field named after it, and an unknown type gets `unknown_type`. Bump `v` only for a change old clients cannot ignore. Request types: `ping`, `status`, `shutdown`, `check_edit`, `claim` (a folder in no agent's worktree gets `not_agent`).
 - **Background work runs at nice 10** (`daemon.LowerPriority`, which on Linux sets every thread).
 
 ## Hooks: `internal/hooks`
@@ -60,6 +71,8 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - Unit tests for pure logic, integration tests against temp repos, end-to-end tests with scripted agents.
 - The end-to-end test (`test/e2e`, behind the `e2e` build tag, run with `make e2e`) builds and runs the real binary. It stops every daemon it starts and removes every temp folder even when it fails or is interrupted.
 - Tests that wait in real time (debounce windows, file events, timeouts) call `gittest.Slow(t)` so `go test -short` skips them.
+- `cmd/enodia`'s `TestRunExitCodes` runs in this real repository: give it only cases that fail before any git runs (usage errors). Anything that finds the repository, such as `init` or `claim`, belongs in a test with a temp repo.
+- `TestClaimsWriteNothingElse` (`internal/daemon`) compares every file of a temp repository and its worktrees, `.git` included, before and after two daemon runs, with every ref update logged and hooks that record each run: only git's objects and `refs/enodia/claims` may change. Keep it passing when adding a write path.
 
 ## Commands
 

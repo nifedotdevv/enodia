@@ -27,6 +27,9 @@ const (
 	// TypeCheckEdit asks, for a hook, which agent is calling and what is
 	// known about the file it is about to read or edit.
 	TypeCheckEdit = "check_edit"
+	// TypeClaim claims files for the agent whose worktree holds the
+	// caller's folder, or releases them.
+	TypeClaim = "claim"
 )
 
 // Request is one line from a client.
@@ -36,6 +39,7 @@ type Request struct {
 	Type string `json:"type"`
 
 	CheckEdit *CheckEditRequest `json:"check_edit,omitempty"`
+	Claim     *ClaimRequest     `json:"claim,omitempty"`
 }
 
 // Response is one line from the daemon.
@@ -48,6 +52,7 @@ type Response struct {
 	Ping      *Ping      `json:"ping,omitempty"`
 	Status    *Status    `json:"status,omitempty"`
 	CheckEdit *CheckEdit `json:"check_edit,omitempty"`
+	Claim     *Claim     `json:"claim,omitempty"`
 }
 
 // Error codes.
@@ -55,6 +60,7 @@ const (
 	CodeBadRequest         = "bad_request"         // not valid JSON, missing v, or too long
 	CodeUnsupportedVersion = "unsupported_version" // v is newer than the daemon's
 	CodeUnknownType        = "unknown_type"        // a request type this daemon does not know
+	CodeNotAgent           = "not_agent"           // a claim from a folder in no agent's worktree
 )
 
 // Error is a failed request.
@@ -104,8 +110,61 @@ type CheckEdit struct {
 	// slash-separated; absent when the path is outside every worktree
 	// the daemon knows.
 	File      string           `json:"file,omitempty"`
-	Changes   []AgentChange    `json:"changes"`   // every agent changing File, the caller's agent included, sorted by name
-	Conflicts []ConflictStatus `json:"conflicts"` // every conflict in File, sorted by agents
+	Changes   []AgentChange    `json:"changes"`         // every agent changing File, the caller's agent included, sorted by name
+	Conflicts []ConflictStatus `json:"conflicts"`       // every conflict in File, sorted by agents
+	Claim     *ClaimStatus     `json:"claim,omitempty"` // the claim on File, the caller's own included; absent if none
+}
+
+// ClaimRequest claims files for the agent whose worktree holds Cwd (the
+// deepest one), or releases its explicit claims. Paths are absolute, with
+// symlinks resolved as far as they exist, and must be inside that
+// worktree. A file need not exist yet.
+type ClaimRequest struct {
+	Cwd     string   `json:"cwd"`
+	Paths   []string `json:"paths"`
+	Release bool     `json:"release,omitempty"`
+}
+
+// Claim is the answer to a claim request: one result per path, in the
+// request's order.
+type Claim struct {
+	Agent   AgentRef      `json:"agent"`
+	Results []ClaimResult `json:"results"`
+}
+
+// Results of a claim request, for one path.
+const (
+	ClaimClaimed     = "claimed"      // the agent holds an explicit claim now
+	ClaimAlready     = "already"      // the agent already held one
+	ClaimTaken       = "taken"        // another agent holds the file (see Claim)
+	ClaimReleased    = "released"     // the agent's explicit claim is gone; Claim says who holds the file now, if anyone
+	ClaimNotClaimed  = "not_claimed"  // the agent held no claim on the file
+	ClaimWhileChange = "while_change" // a first-change claim lasts while the agent changes the file; it cannot be released
+	ClaimOutside     = "outside"      // the path is not a file in the agent's worktree
+)
+
+// ClaimResult is what a claim request did to one path.
+type ClaimResult struct {
+	Path   string       `json:"path"`            // as requested
+	File   string       `json:"file,omitempty"`  // relative to the worktree, slash-separated; absent for ClaimOutside
+	Result string       `json:"result"`          // one of the Claim* results
+	Claim  *ClaimStatus `json:"claim,omitempty"` // the claim on File afterwards, if any
+}
+
+// Kinds of claim.
+const (
+	ClaimFirstChange = "first_change" // the agent changed the file first, or it passed to the agent when the one before let go
+	ClaimExplicit    = "explicit"     // the agent asked for it, with enodia claim
+)
+
+// ClaimStatus says an agent owns a file. Claims only inform: none blocks
+// an edit.
+type ClaimStatus struct {
+	File   string    `json:"file"` // relative to the worktree, slash-separated
+	Agent  AgentRef  `json:"agent"`
+	Branch string    `json:"branch,omitempty"` // the agent's branch when it claimed the file
+	Kind   string    `json:"kind"`             // ClaimFirstChange or ClaimExplicit
+	Since  time.Time `json:"since"`
 }
 
 // AgentChange is one agent's change to a file.
@@ -124,6 +183,7 @@ type Status struct {
 	Agents    []AgentStatus    `json:"agents"`    // sorted by name
 	Overlaps  []OverlapStatus  `json:"overlaps"`  // sorted by file
 	Conflicts []ConflictStatus `json:"conflicts"` // sorted by agents, then file
+	Claims    []ClaimStatus    `json:"claims"`    // sorted by file
 	Daemon    DaemonStatus     `json:"daemon"`
 }
 
@@ -181,6 +241,17 @@ type DaemonStatus struct {
 	LastCheck     *time.Time `json:"last_check,omitempty"` // when the last merge check finished
 	LastError     string     `json:"last_error,omitempty"` // the last engine-wide error
 	Hooks         *HookStats `json:"hooks,omitempty"`      // absent until the first hook call
+	ClaimsLog     ClaimsLog  `json:"claims_log"`
+}
+
+// ClaimsLog is the state of the claims log in git. The daemon writes it
+// at most once a second while claims change, and once when it stops.
+type ClaimsLog struct {
+	Ref     string     `json:"ref"`               // refs/enodia/claims
+	Commit  string     `json:"commit,omitempty"`  // where the ref was when last read or written; absent while it does not exist
+	Written *time.Time `json:"written,omitempty"` // when this daemon last wrote it
+	Pending int        `json:"pending"`           // claim events not written yet
+	Error   string     `json:"error,omitempty"`   // the last failure to read or write it, until the next success
 }
 
 // HookStats counts check_edit requests and times the daemon's answers:

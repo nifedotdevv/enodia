@@ -20,14 +20,16 @@ Usage:
   enodia <command> [arguments]
 
 Commands:
-  init               set up Enodia storage in this repository
+  init               check git and create the claims log in this repository
   up                 start the daemon for this repository in the background
     --foreground       run attached instead, printing each result; Ctrl-C stops
   down               stop the daemon for this repository
-  status             show agents, overlaps and conflicts
+  status             show agents, overlaps, conflicts and claims
     --json             print JSON, for scripts
     --check            exit 1 if any conflicts exist
-  claim <path>       claim a file for the current agent
+  claim <file>...    claim files for the agent whose worktree this is;
+                     claims inform other agents and never block an edit
+    --release          release your explicit claims on them instead
   install <harness>  install hooks and MCP config for a harness
   hook claude-code   run by Claude Code's hooks, with the payload on stdin;
                      always exits 0, within 200 ms
@@ -35,8 +37,9 @@ Commands:
   version            print the version
   help               show this help
 
-Exit codes: 0 ok, 1 failure (or conflicts with status --check),
-2 usage error, 3 no daemon running for this repository.
+Exit codes: 0 ok, 1 failure (or conflicts with status --check, or a file
+claim could not claim or release), 2 usage error, 3 no daemon running for
+this repository.
 
 Settings, read from git config when the daemon starts:
   enodia.base                 branch agents start from (default: main)
@@ -80,13 +83,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return c.status(args[1:])
 	case "hook":
 		return hook(args[1:], os.Stdin, stdout, stderr, processStart)
-	case "claim", "install":
+	case "init":
+		return c.initRepo(args[1:])
+	case "claim":
+		return c.claim(args[1:])
+	case "install":
 		if len(args) < 2 {
 			fmt.Fprintf(stderr, "enodia %s: missing argument\n\n%s", cmd, usage)
 			return 2
 		}
-		return notImplemented(cmd, stderr)
-	case "init":
 		return notImplemented(cmd, stderr)
 	default:
 		fmt.Fprintf(stderr, "enodia: unknown command %q\n\n%s", cmd, usage)

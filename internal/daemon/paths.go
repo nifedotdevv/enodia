@@ -241,3 +241,25 @@ func CheckPrivateDir(dir string) error {
 }
 
 var errLocked = errors.New("locked by another process")
+
+// ResolvePath resolves symlinks in path as far as it exists: a hook's
+// Write, or a claim, may name a file that does not exist yet, or even
+// its folder.
+func ResolvePath(path string) string {
+	path = filepath.Clean(path)
+	var rest []string
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			for i := len(rest) - 1; i >= 0; i-- {
+				r = filepath.Join(r, rest[i])
+			}
+			return r
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return path
+		}
+		if filepath.Dir(dir) == dir {
+			return path
+		}
+		rest = append(rest, filepath.Base(dir))
+	}
+}

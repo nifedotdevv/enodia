@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nifedotdevv/enodia/internal/claims"
 	"github.com/nifedotdevv/enodia/internal/gitx"
 	"github.com/nifedotdevv/enodia/internal/watcher"
 )
@@ -27,6 +28,13 @@ const (
 	idleTimeout     = 30 * time.Second // a connection with no request for this long is closed
 	writeTimeout    = 5 * time.Second
 	readyTimeout    = 10 * time.Second // Options.Ready fires by then even if first snapshots or checks are still running
+
+	// claimsDelay is how long the daemon gathers claim changes before
+	// writing them to the log: at most one commit a second.
+	claimsDelay = time.Second
+	// claimsAttempts bounds how many times one write re-reads a claims ref
+	// that something else keeps moving before it waits for the next try.
+	claimsAttempts = 3
 )
 
 // Options configure a daemon.
@@ -50,15 +58,17 @@ type Options struct {
 	wrapCheck    func(watcher.CheckFunc) watcher.CheckFunc
 	allowUID     *int // the peer user ID to accept; os.Getuid() if nil
 	readyTimeout time.Duration
+	claimsDelay  time.Duration
 }
 
 // server is one running daemon.
 type server struct {
-	opts     Options
-	log      *log.Logger
-	store    *store
-	ln       *net.UnixListener
-	allowUID int
+	opts      Options
+	log       *log.Logger
+	store     *store
+	claimsLog claims.Log
+	ln        *net.UnixListener
+	allowUID  int
 
 	shutdown     chan struct{} // closed when a client asks the daemon to stop
 	shutdownOnce sync.Once
@@ -184,6 +194,25 @@ func (s *server) serve(ctx context.Context, cfg watcher.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	// Claims from the log first, so the agents' first snapshots find them.
+	s.claimsLog = claims.Log{Git: s.opts.Git, Dir: s.opts.Dir}
+	if commit, loaded, err := s.claimsLog.Read(ctx); err != nil {
+		s.store.claimsUnreadable(err)
+		s.log.Printf("claims: %v; claims are kept in memory only until the daemon restarts", err)
+	} else if commit != "" {
+		s.store.loadClaims(commit, loaded)
+		s.log.Printf("claims: read %d from %s at %s", len(loaded), claims.Ref, short(commit))
+	}
+	dirty := make(chan struct{}, 1)
+	s.store.notify = func() {
+		select {
+		case dirty <- struct{}{}:
+		default: // a wake-up is already waiting
+		}
+	}
+	stopWriter, writerDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(writerDone); s.writeClaims(dirty, stopWriter) }()
+
 	engine := watcher.NewEngine(s.opts.Git, s.opts.Dir, cfg)
 	if s.opts.wrapCheck != nil {
 		engine.WrapCheck(s.opts.wrapCheck)
@@ -247,7 +276,83 @@ func (s *server) serve(ctx context.Context, cfg watcher.Config) error {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	// Nothing changes the claims from here on: write the last batch
+	// before the lock is released, so the next daemon reads it.
+	close(stopWriter)
+	<-writerDone
+	s.flushClaims()
 	return err
+}
+
+// writeClaims writes pending claim events to the log, at most once every
+// claimsDelay: a wake-up starts the wait, and everything that changed
+// meanwhile goes into one commit. A failed write is tried again after
+// another wait.
+func (s *server) writeClaims(dirty, stop <-chan struct{}) {
+	delay := s.opts.claimsDelay
+	if delay == 0 {
+		delay = claimsDelay
+	}
+	var due <-chan time.Time
+	for {
+		select {
+		case <-dirty:
+			if due == nil {
+				due = time.After(delay)
+			}
+		case <-due:
+			due = nil
+			if !s.flushClaims() {
+				due = time.After(delay)
+			}
+		case <-stop:
+			return
+		}
+	}
+}
+
+// flushClaims writes the pending claim events in one commit. If something
+// else moved the ref, it reads the log again, applies the events on top
+// and tries again. It reports false if the events are still pending.
+func (s *server) flushClaims() bool {
+	ctx := context.Background() // also at shutdown, when serve's context is done
+	for attempt := 1; ; attempt++ {
+		batch, live, old, ok := s.store.takeClaims()
+		if !ok {
+			return true
+		}
+		commit, err := s.claimsLog.Write(ctx, old, live, batch, time.Now())
+		if err == nil {
+			s.store.claimsWritten(commit, time.Now())
+			s.log.Printf("claims: wrote %d %s, %d live, to %s at %s", len(batch), plural(len(batch), "event", "events"), len(live), claims.Ref, short(commit))
+			return true
+		}
+		if errors.Is(err, claims.ErrMoved) && attempt < claimsAttempts {
+			var theirs []claims.Claim
+			if old, theirs, err = s.claimsLog.Read(ctx); err == nil {
+				s.store.rebaseClaims(old, theirs, batch, time.Now())
+				s.log.Printf("claims: %s was moved by something else, to %s; applying this daemon's events on top", claims.Ref, short(old))
+				continue
+			}
+		}
+		s.store.claimsFailed(batch, err)
+		s.log.Printf("claims: not written, trying again shortly: %v", err)
+		return false
+	}
+}
+
+func short(commit string) string {
+	if len(commit) > 12 {
+		return commit[:12]
+	}
+	return commit
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (s *server) accept() {
@@ -384,6 +489,17 @@ func (s *server) handle(line []byte) Response {
 		}
 		ans := s.store.checkEdit(*req.CheckEdit)
 		resp.CheckEdit = &ans
+	case TypeClaim:
+		if req.Claim == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "claim request has no \"claim\" field"}
+			return resp
+		}
+		ans, cerr := s.store.claim(*req.Claim, time.Now())
+		if cerr != nil {
+			resp.Error = cerr
+			return resp
+		}
+		resp.Claim = &ans
 	case TypeShutdown:
 	default:
 		resp.Error = &Error{Code: CodeUnknownType, Message: fmt.Sprintf("unknown request type %q", req.Type)}

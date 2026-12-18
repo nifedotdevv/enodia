@@ -1,13 +1,15 @@
 // Package gitx is the only place Enodia runs git.
 //
 // Every call goes through an allowlist of subcommands, so the daemon cannot
-// edit files, switch branches, move refs, commit to a branch or push. add
-// and read-tree run only against a temporary index named by
+// edit files, switch branches, move a branch, commit to a branch or push.
+// add and read-tree run only against a temporary index named by
 // GIT_INDEX_FILE, never the repository's real index; commit-tree runs only
 // with --no-gpg-sign, so it never asks for a signing key. Beyond that temp
-// index, the only writes are git objects. Each call has a timeout, never prompts, and runs with an
-// environment cleaned of variables that would point git at another
-// repository.
+// index, the only writes are git objects and refs under refs/enodia/,
+// which update-ref moves only from the value the caller expects. Each call
+// has a timeout, never prompts, runs none of the repository's hooks, and
+// runs with an environment cleaned of variables that would point git at
+// another repository.
 package gitx
 
 import (
@@ -56,7 +58,23 @@ var allowed = map[string]bool{
 	"check-ignore": false,
 	"commit-tree":  false, // only with --no-gpg-sign; checked below
 	"config":       false, // only "config --get <key>"; checked below
+	"hash-object":  false, // only "hash-object -w --stdin"; checked below
+	"mktree":       false, // the tree comes on stdin; checked below
+	"update-ref":   false, // only "update-ref refs/enodia/<name> <new> <old>"; checked below
 }
+
+// RefPrefix is the only place gitx lets update-ref write.
+const RefPrefix = "refs/enodia/"
+
+// fixedConfig is set on every call, through GIT_CONFIG_PARAMETERS (the
+// variable `git -c` uses; an inherited value is stripped). Callers add
+// their own settings with GIT_CONFIG_COUNT, which git reads as well.
+//   - core.hooksPath points at the null device, so no repository hook
+//     runs: a reference-transaction hook would run on every update-ref
+//     (and can abort it), and a post-index-change hook on every snapshot.
+//   - core.logAllRefUpdates=false: with "always", update-ref would start a
+//     reflog for refs/enodia/ under .git/logs.
+var fixedConfig = "GIT_CONFIG_PARAMETERS='core.hooksPath'='" + os.DevNull + "' 'core.logAllRefUpdates'='false'"
 
 // strippedEnv lists inherited variables that would point git at a different
 // repository, index or config than the one we name. They are removed so
@@ -198,6 +216,7 @@ func buildEnv(inherited, extra []string) []string {
 		"GIT_OPTIONAL_LOCKS=0",  // status must not refresh the real index
 		"GIT_TERMINAL_PROMPT=0", // never prompt
 		"LC_ALL=C",              // stable, parseable messages
+		fixedConfig,             // no hooks, no reflogs
 	)
 	return append(env, extra...)
 }
@@ -242,8 +261,23 @@ func checkAllowed(args, env []string) error {
 	if sub == "worktree" && (len(args) < 2 || args[1] != "list") {
 		return fmt.Errorf("%w: only \"worktree list\" is allowed", ErrNotAllowed)
 	}
-	if sub == "config" {
+	switch sub {
+	case "config":
 		if err := checkConfig(args[1:]); err != nil {
+			return err
+		}
+	case "hash-object":
+		if len(args) != 3 || args[1] != "-w" || args[2] != "--stdin" {
+			return fmt.Errorf("%w: only \"hash-object -w --stdin\" is allowed", ErrNotAllowed)
+		}
+	case "mktree":
+		for _, a := range args[1:] {
+			if a != "-z" {
+				return fmt.Errorf("%w: mktree option %q", ErrNotAllowed, a)
+			}
+		}
+	case "update-ref":
+		if err := checkUpdateRef(args[1:]); err != nil {
 			return err
 		}
 	}
@@ -293,6 +327,63 @@ func checkConfig(args []string) error {
 		return fmt.Errorf("%w: only \"config --get <key>\" is allowed", ErrNotAllowed)
 	}
 	return nil
+}
+
+// checkUpdateRef allows update-ref only as `update-ref <ref> <new> <old>`:
+// ref under RefPrefix, new a full object ID, and old the full object ID
+// the ref must have now (all zeros: the ref must not exist yet), so a ref
+// something else moved is never overwritten. No options: no deleting, no
+// --stdin, no --no-deref.
+func checkUpdateRef(args []string) error {
+	if len(args) != 3 {
+		return fmt.Errorf("%w: only \"update-ref <ref> <new> <old>\" is allowed", ErrNotAllowed)
+	}
+	ref, newID, oldID := args[0], args[1], args[2]
+	if !validRef(ref) {
+		return fmt.Errorf("%w: update-ref may only write a ref under %s, not %q", ErrNotAllowed, RefPrefix, ref)
+	}
+	if !isObjectID(newID) || strings.Trim(newID, "0") == "" {
+		return fmt.Errorf("%w: update-ref needs a full new object ID, not %q", ErrNotAllowed, newID)
+	}
+	if !isObjectID(oldID) || len(oldID) != len(newID) {
+		return fmt.Errorf("%w: update-ref needs the ref's expected old object ID (all zeros if new), not %q", ErrNotAllowed, oldID)
+	}
+	return nil
+}
+
+// validRef accepts refs/enodia/ and one or more names made of letters,
+// digits, '-', '_' and '.', none starting or ending with '.', holding
+// "..", or ending in ".lock".
+func validRef(ref string) bool {
+	rest, ok := strings.CutPrefix(ref, RefPrefix)
+	if !ok || rest == "" {
+		return false
+	}
+	for _, part := range strings.Split(rest, "/") {
+		if part == "" || part[0] == '.' || strings.HasSuffix(part, ".") || strings.Contains(part, "..") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isObjectID reports whether s is a full SHA-1 or SHA-256 object ID in
+// lowercase hex.
+func isObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // checkTempIndex requires GIT_INDEX_FILE to be an absolute path inside the

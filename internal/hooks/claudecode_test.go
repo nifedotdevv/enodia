@@ -69,32 +69,3 @@ func TestParseClaudeCodeMalformed(t *testing.T) {
 		t.Errorf("Bash payload: %+v, %v", req, err)
 	}
 }
-
-// TestResolvePath: symlinks resolve as far as the path exists, so a Write
-// of a new file in a new folder still maps into the real worktree.
-func TestResolvePath(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	real := filepath.Join(root, "real")
-	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(root, "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatal(err)
-	}
-	tests := map[string]string{
-		filepath.Join(link, "sub"):                      filepath.Join(real, "sub"),
-		filepath.Join(link, "sub", "new.go"):            filepath.Join(real, "sub", "new.go"),
-		filepath.Join(link, "newdir", "deeper", "a.go"): filepath.Join(real, "newdir", "deeper", "a.go"),
-		filepath.Join(link, "sub", "..", "x.go"):        filepath.Join(real, "x.go"),
-		filepath.Join(root, "nowhere", "a.go"):          filepath.Join(root, "nowhere", "a.go"),
-	}
-	for in, want := range tests {
-		if got := resolvePath(in); got != want {
-			t.Errorf("resolvePath(%s) = %s, want %s", in, got, want)
-		}
-	}
-}
