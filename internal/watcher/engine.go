@@ -157,6 +157,20 @@ func NewEngine(g *gitx.Git, dir string, cfg Config) *Engine {
 // delay it in tests. Call it before Run.
 func (e *Engine) WrapCheck(wrap func(CheckFunc) CheckFunc) { e.checkPairs = wrap(e.checkPairs) }
 
+// Refresh asks for a snapshot of each named agent's worktree now, instead
+// of after the debounce: the daemon calls it when a re-check finds a stored
+// fact stale. It never blocks; a request made while a snapshot runs is
+// served by one more snapshot when that one ends. Unknown IDs are ignored.
+func (e *Engine) Refresh(ids ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, id := range ids {
+		if l, ok := e.roots[id]; ok {
+			l.refresh()
+		}
+	}
+}
+
 // Results delivers the engine's results; it is closed when Run returns.
 // The engine never waits for the reader: if the reader falls behind, a
 // newer result replaces a waiting one about the same thing (see outbox),
@@ -1152,6 +1166,7 @@ type agentLoop struct {
 	agent   Agent
 	pending map[string]bool // paths (relative, slash-separated) touched since the last snapshot
 	created []string        // created paths that may be new folders to watch
+	now     bool            // a snapshot is wanted now, not after the debounce (see Engine.Refresh)
 	baseGen uint64          // the newest base move this loop has been told about
 	notify  chan struct{}
 
@@ -1190,6 +1205,18 @@ func (l *agentLoop) push(rel string, created bool) {
 	}
 }
 
+// refresh asks for a snapshot now, skipping the debounce; it never blocks.
+func (l *agentLoop) refresh() {
+	l.mu.Lock()
+	l.pending["."] = true
+	l.now = true
+	l.mu.Unlock()
+	select {
+	case l.notify <- struct{}{}:
+	default:
+	}
+}
+
 // rebase asks for a snapshot because the base branch moved; gen numbers
 // the move, so the coordinator can tell a snapshot taken after it from one
 // that was already running.
@@ -1200,12 +1227,12 @@ func (l *agentLoop) rebase(gen uint64) {
 	l.push(".", false)
 }
 
-func (l *agentLoop) take() (pending map[string]bool, created []string) {
+func (l *agentLoop) take() (pending map[string]bool, created []string, now bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	pending, created = l.pending, l.created
-	l.pending, l.created = map[string]bool{}, nil
-	return pending, created
+	pending, created, now = l.pending, l.created, l.now
+	l.pending, l.created, l.now = map[string]bool{}, nil, false
+	return pending, created, now
 }
 
 func (l *agentLoop) run(ctx context.Context) {
@@ -1231,7 +1258,7 @@ func (l *agentLoop) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-l.notify:
-			p, created := l.take()
+			p, created, now := l.take()
 			if pending == nil {
 				pending = p
 			} else {
@@ -1249,6 +1276,14 @@ func (l *agentLoop) run(ctx context.Context) {
 						}
 					}
 				}
+			}
+			if now { // Engine.Refresh: snapshot straight away
+				d.Stop()
+				d.Fired()
+				p := pending
+				pending = nil
+				l.process(ctx, p)
+				continue
 			}
 			d.Event(time.Now())
 		case <-d.C():

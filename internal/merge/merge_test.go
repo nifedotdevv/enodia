@@ -470,8 +470,21 @@ func TestCheckPairsWithBase(t *testing.T) {
 	if res.A != (merge.AgentRef{ID: a, Name: "feat/a"}) || res.B != (merge.AgentRef{ID: "base:main", Name: "main", Base: true}) {
 		t.Errorf("sides = %+v and %+v, want feat/a and the base", res.A, res.B)
 	}
-	if want := []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent}}; !reflect.DeepEqual(res.Files, want) {
+	// The versions merged: the merge base's, the agent's uncommitted work
+	// and the base's tip, each as git stores it; and the commits merged from.
+	want := []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent,
+		Base: merge.Entry{Mode: "100644", Blob: r.Run(a, "rev-parse", r.Run(a, "merge-base", "HEAD", tip)+":shared.go")},
+		A:    merge.Entry{Mode: "100644", Blob: r.Run(a, "hash-object", "shared.go")},
+		B:    merge.Entry{Mode: "100644", Blob: r.Run(r.Dir, "rev-parse", tip+":shared.go")},
+	}}
+	if !reflect.DeepEqual(res.Files, want) {
 		t.Errorf("files = %+v, want %+v", res.Files, want)
+	}
+	if res.HeadA != r.Run(a, "rev-parse", "HEAD") || res.HeadB != tip {
+		t.Errorf("heads = %s, %s; want the agent's HEAD and the base's tip %s", res.HeadA, res.HeadB, tip)
+	}
+	if c, ok := res.Conflict(); !ok || c.HeadA != res.HeadA || c.HeadB != res.HeadB || !reflect.DeepEqual(c.Files, res.Files) {
+		t.Errorf("Conflict() = %+v, %v; want the result's files and heads", c, ok)
 	}
 
 	// Main takes a compatible change instead: clean.

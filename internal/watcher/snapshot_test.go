@@ -16,8 +16,16 @@ import (
 	"github.com/nifedotdevv/enodia/internal/gittest"
 )
 
-func TestParseNameStatus(t *testing.T) {
+func TestParseRaw(t *testing.T) {
 	z := func(fields ...string) string { return strings.Join(fields, "\x00") + "\x00" }
+	const (
+		zero = "0000000000000000000000000000000000000000"
+		b1   = "1111111111111111111111111111111111111111"
+		b2   = "2222222222222222222222222222222222222222"
+	)
+	h := func(oldMode, newMode, oldBlob, newBlob, status string) string {
+		return ":" + oldMode + " " + newMode + " " + oldBlob + " " + newBlob + " " + status
+	}
 	tests := []struct {
 		name    string
 		in      string
@@ -27,38 +35,46 @@ func TestParseNameStatus(t *testing.T) {
 		{name: "empty", in: "", want: nil},
 		{
 			name: "all kinds, sorted by path",
-			in:   z("M", "b.go", "A", "a.go", "D", "c.go", "R087", "old.go", "d.go", "T", "link", "C100", "src.go", "copy.go"),
+			in: z(h("100644", "100644", b1, b2, "M"), "b.go",
+				h("000000", "100644", zero, b1, "A"), "a.go",
+				h("100644", "000000", b1, zero, "D"), "c.go",
+				h("100644", "100755", b1, b2, "R087"), "old.go", "d.go",
+				h("100644", "120000", b1, b2, "T"), "link",
+				h("100644", "100644", b1, b1, "C100"), "src.go", "copy.go"),
 			want: []FileChange{
-				{Kind: Added, Path: "a.go"},
-				{Kind: Modified, Path: "b.go"},
-				{Kind: Deleted, Path: "c.go"},
-				{Kind: Added, Path: "copy.go"},
-				{Kind: Renamed, Path: "d.go", OldPath: "old.go"},
-				{Kind: Modified, Path: "link"},
+				{Kind: Added, Path: "a.go", NewMode: "100644", NewBlob: b1},
+				{Kind: Modified, Path: "b.go", OldMode: "100644", NewMode: "100644", OldBlob: b1, NewBlob: b2},
+				{Kind: Deleted, Path: "c.go", OldMode: "100644", OldBlob: b1},
+				{Kind: Added, Path: "copy.go", NewMode: "100644", NewBlob: b1},
+				{Kind: Renamed, Path: "d.go", OldPath: "old.go", OldMode: "100644", NewMode: "100755", OldBlob: b1, NewBlob: b2},
+				{Kind: Modified, Path: "link", OldMode: "100644", NewMode: "120000", OldBlob: b1, NewBlob: b2},
 			},
 		},
 		{
 			name: "paths with spaces, tabs and newlines",
-			in:   z("A", "dir/a b.txt", "M", "tab\there", "D", "new\nline"),
+			in: z(h("000000", "100644", zero, b1, "A"), "dir/a b.txt",
+				h("100644", "100644", b1, b2, "M"), "tab\there",
+				h("100644", "000000", b1, zero, "D"), "new\nline"),
 			want: []FileChange{
-				{Kind: Added, Path: "dir/a b.txt"},
-				{Kind: Deleted, Path: "new\nline"},
-				{Kind: Modified, Path: "tab\there"},
+				{Kind: Added, Path: "dir/a b.txt", NewMode: "100644", NewBlob: b1},
+				{Kind: Deleted, Path: "new\nline", OldMode: "100644", OldBlob: b1},
+				{Kind: Modified, Path: "tab\there", OldMode: "100644", NewMode: "100644", OldBlob: b1, NewBlob: b2},
 			},
 		},
-		{name: "missing path", in: "M\x00", wantErr: true},
-		{name: "rename missing new path", in: z("R100", "old.go"), wantErr: true},
-		{name: "unknown status", in: z("X", "a"), wantErr: true},
-		{name: "empty status", in: "\x00a\x00", wantErr: true},
+		{name: "missing path", in: h("100644", "100644", b1, b2, "M") + "\x00", wantErr: true},
+		{name: "rename missing new path", in: z(h("100644", "100644", b1, b1, "R100"), "old.go"), wantErr: true},
+		{name: "unknown status", in: z(h("100644", "100644", b1, b2, "X"), "a"), wantErr: true},
+		{name: "name-status output", in: z("M", "a.go"), wantErr: true},
+		{name: "short header", in: z(":100644 100644 "+b1+" M", "a"), wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseNameStatus([]byte(tt.in))
+			got, err := ParseRaw([]byte(tt.in))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("got  %v\nwant %v", got, tt.want)
+				t.Fatalf("got  %+v\nwant %+v", got, tt.want)
 			}
 		})
 	}
@@ -159,8 +175,34 @@ func TestTakeSnapshot(t *testing.T) {
 		{Kind: Renamed, OldPath: "ren-unc-old.md", Path: "ren-unc-new.md"},
 		{Kind: Modified, Path: "staged.txt"},
 	}
-	if !reflect.DeepEqual(s.Changes, want) {
-		t.Fatalf("changes:\n got  %v\n want %v", s.Changes, want)
+	if got := kindsAndPaths(s.Changes); !reflect.DeepEqual(got, want) {
+		t.Fatalf("changes:\n got  %v\n want %v", got, want)
+	}
+	// Each change keeps the blob IDs it was diffed from, and each file still
+	// there its modification time.
+	for _, c := range s.Changes {
+		oldPath := c.Path
+		if c.Kind == Renamed {
+			oldPath = c.OldPath
+		}
+		wantOld, wantNew := "", ""
+		if c.Kind != Added {
+			wantOld = r.Run(a, "rev-parse", s.MergeBase+":"+oldPath)
+		}
+		if c.Kind != Deleted {
+			wantNew = r.Run(a, "rev-parse", s.Tree+":"+c.Path)
+		}
+		if c.OldBlob != wantOld || c.NewBlob != wantNew {
+			t.Errorf("%s: blobs %q -> %q, want %q -> %q", c, c.OldBlob, c.NewBlob, wantOld, wantNew)
+		}
+		if (c.OldBlob == "") != (c.OldMode == "") || (c.NewBlob == "") != (c.NewMode == "") {
+			t.Errorf("%s: modes %q -> %q do not match blobs %q -> %q", c, c.OldMode, c.NewMode, c.OldBlob, c.NewBlob)
+		}
+		if info, err := os.Lstat(filepath.Join(a, filepath.FromSlash(c.Path))); c.Kind != Deleted && (err != nil || !c.ModTime.Equal(info.ModTime())) {
+			t.Errorf("%s: ModTime %v, want the file's (%v)", c, c.ModTime, err)
+		} else if c.Kind == Deleted && !c.ModTime.IsZero() {
+			t.Errorf("%s: ModTime %v, want none for a deleted file", c, c.ModTime)
+		}
 	}
 
 	if s.Agent.Name != "feat/a" || s.Agent.ID != a || s.Base != DefaultBase {
@@ -490,4 +532,13 @@ func snapTemps(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// kindsAndPaths keeps only what names each change.
+func kindsAndPaths(changes []FileChange) []FileChange {
+	out := make([]FileChange, len(changes))
+	for i, c := range changes {
+		out[i] = FileChange{Kind: c.Kind, Path: c.Path, OldPath: c.OldPath}
+	}
+	return out
 }

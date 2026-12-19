@@ -62,6 +62,17 @@ type Config struct {
 	// agent. By default it is left out: it is usually the developer's own
 	// checkout, where finished work lands, not an agent.
 	IncludeBaseWorktree bool
+	// Enforce is enodia.enforce: EnforceOff, EnforceOnce or EnforceStrict;
+	// EnforceOnce if empty. The engine does not use it; the daemon does.
+	Enforce string
+}
+
+// EnforceMode returns the configured enodia.enforce, or EnforceOnce.
+func (c Config) EnforceMode() string {
+	if c.Enforce == "" {
+		return EnforceOnce
+	}
+	return c.Enforce
 }
 
 // BaseBranch returns the configured base, or DefaultBase.

@@ -14,11 +14,21 @@ import (
 const (
 	ConfigBase                = "enodia.base"                // the branch agents branch from; default main
 	ConfigIncludeBaseWorktree = "enodia.includeBaseWorktree" // count a worktree on the base branch as an agent; default false
+	ConfigEnforce             = "enodia.enforce"             // off, once or strict; default once
+)
+
+// Values of enodia.enforce: what a hook does when an agent edits a file
+// with a confirmed conflict.
+const (
+	EnforceOff    = "off"    // never block: warn instead
+	EnforceOnce   = "once"   // block the first edit the agent hasn't been told about; the retry goes through
+	EnforceStrict = "strict" // block every edit of the file while the conflict lasts
 )
 
 // LoadConfig reads Enodia's settings from the git config of the repository
 // containing dir. Unset keys keep their defaults; a value git cannot parse,
-// such as a non-boolean enodia.includeBaseWorktree, is an error.
+// such as a non-boolean enodia.includeBaseWorktree, or an enodia.enforce
+// other than off, once or strict, is an error.
 func LoadConfig(ctx context.Context, g *gitx.Git, dir string) (Config, error) {
 	var cfg Config
 	base, ok, err := configValue(ctx, g, dir, ConfigBase)
@@ -33,6 +43,18 @@ func LoadConfig(ctx context.Context, g *gitx.Git, dir string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.IncludeBaseWorktree = ok && include == "true"
+	enforce, ok, err := configValue(ctx, g, dir, ConfigEnforce)
+	if err != nil {
+		return Config{}, err
+	}
+	if ok {
+		switch enforce {
+		case EnforceOff, EnforceOnce, EnforceStrict:
+			cfg.Enforce = enforce
+		default:
+			return Config{}, fmt.Errorf("git config %s is %q: use %s, %s or %s", ConfigEnforce, enforce, EnforceOff, EnforceOnce, EnforceStrict)
+		}
+	}
 	return cfg, nil
 }
 

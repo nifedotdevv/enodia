@@ -17,8 +17,8 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil || cfg != (Config{}) {
 		t.Fatalf("defaults: cfg = %+v, err = %v; want zero Config", cfg, err)
 	}
-	if cfg.BaseBranch() != "main" {
-		t.Errorf("default base = %q, want main", cfg.BaseBranch())
+	if cfg.BaseBranch() != "main" || cfg.EnforceMode() != EnforceOnce {
+		t.Errorf("default base = %q, enforce = %q; want main and once", cfg.BaseBranch(), cfg.EnforceMode())
 	}
 
 	r.Run(r.Dir, "config", ConfigBase, "develop")
@@ -37,5 +37,26 @@ func TestLoadConfig(t *testing.T) {
 	_, err = LoadConfig(ctx, r.Git(), r.Dir)
 	if err == nil || !strings.Contains(err.Error(), "enodia.includeBaseWorktree") || !strings.Contains(err.Error(), "maybe") {
 		t.Fatalf("bad boolean: err = %v, want a clear error", err)
+	}
+}
+
+// TestLoadConfigEnforce: enodia.enforce is off, once or strict; anything
+// else is an error that names the key, the value and the choices.
+func TestLoadConfigEnforce(t *testing.T) {
+	ctx := context.Background()
+	r := gittest.NewRepo(t)
+	for _, v := range []string{EnforceOff, EnforceOnce, EnforceStrict} {
+		r.Run(r.Dir, "config", ConfigEnforce, v)
+		cfg, err := LoadConfig(ctx, r.Git(), r.Dir)
+		if err != nil || cfg.Enforce != v || cfg.EnforceMode() != v {
+			t.Errorf("%s: cfg = %+v, err = %v", v, cfg, err)
+		}
+	}
+	for _, v := range []string{"Once", "true", "block", ""} {
+		r.Run(r.Dir, "config", ConfigEnforce, v)
+		_, err := LoadConfig(ctx, r.Git(), r.Dir)
+		if err == nil || !strings.Contains(err.Error(), "enodia.enforce") || !strings.Contains(err.Error(), "off, once or strict") {
+			t.Errorf("%q: err = %v, want an error naming enodia.enforce and its values", v, err)
+		}
 	}
 }
