@@ -2,7 +2,7 @@
 
 Enodia is a coordination layer for parallel AI coding agents. It is a single Go binary that runs a local daemon beside agents such as Claude Code, Codex and Cursor. It watches each agent's git worktree, tracks who owns which files, test-merges branches in the background with `git merge-tree`, and warns agents through harness hooks before they edit, so parallel agents stop duplicating work and breaking each other's code.
 
-> **Status:** early development. `enodia init`, `up`, `down`, `status`, `claim`, `doctor` and `version` work, and `enodia hook claude-code` answers Claude Code's hooks (it prints nothing yet); `install` prints "not implemented yet".
+> **Status:** early development. `enodia init`, `up`, `down`, `status`, `claim`, `doctor` and `version` work, and `enodia hook claude-code` answers Claude Code's hooks: it warns an agent about other agents' work on a file at the Read, blocks an edit into a confirmed conflict once, and gives a roster when a session starts (`git config enodia.enforce off|once|strict`); `install` prints "not implemented yet".
 
 ## Dev quick start
 
