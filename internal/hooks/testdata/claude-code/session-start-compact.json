@@ -1,0 +1,9 @@
+{
+  "session_id": "be953a12-4366-45db-acea-2362bb83f49d",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/be953a12-4366-45db-acea-2362bb83f49d.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "prompt_id": "4580a7f4-ff16-4f0e-876d-bf3f66911b70",
+  "hook_event_name": "SessionStart",
+  "source": "compact",
+  "model": "claude-haiku-5-5"
+}

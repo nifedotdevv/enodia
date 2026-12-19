@@ -32,6 +32,7 @@ type claudeCodePayload struct {
 	AgentType     string `json:"agent_type"`
 	Cwd           string `json:"cwd"`
 	HookEventName string `json:"hook_event_name"`
+	Source        string `json:"source"` // SessionStart: startup, resume, clear or compact
 	ToolName      string `json:"tool_name"`
 	ToolUseID     string `json:"tool_use_id"`
 	ToolInput     struct {
@@ -54,6 +55,7 @@ func ParseClaudeCode(data []byte) (daemon.CheckEditRequest, error) {
 	return daemon.CheckEditRequest{
 		Harness:   HarnessClaudeCode,
 		Event:     p.HookEventName,
+		Source:    p.Source,
 		Tool:      p.ToolName,
 		ToolUseID: p.ToolUseID,
 		SessionID: p.SessionID,
@@ -66,9 +68,10 @@ func ParseClaudeCode(data []byte) (daemon.CheckEditRequest, error) {
 
 // ClaudeCode handles one Claude Code hook call: it reads the payload from
 // in, finds the repository's daemon without running git, and asks it one
-// check_edit question. It returns what the hook prints: nothing yet (what
-// to say is step 2.3). The caller enforces ctx's deadline, prints nothing
-// on any error, and always exits 0: the hook fails open.
+// check_edit question. It returns what the hook prints: Claude Code's JSON
+// for a warning (additionalContext) or a block (permissionDecision deny),
+// or nothing. The caller enforces ctx's deadline, prints nothing on any
+// error, and always exits 0: the hook fails open.
 func ClaudeCode(ctx context.Context, in io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(in, MaxPayload+1))
 	if err != nil {
@@ -81,10 +84,11 @@ func ClaudeCode(ctx context.Context, in io.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := Ask(ctx, req); err != nil {
+	ans, err := Ask(ctx, req)
+	if err != nil {
 		return nil, err
 	}
-	return nil, nil
+	return Output(req.Event, ans, time.Now()), nil
 }
 
 // Ask resolves req's paths, finds the daemon for req.Cwd's repository
