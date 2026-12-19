@@ -83,11 +83,12 @@ type Ping struct {
 
 // CheckEditRequest is one hook call: who is calling, from where, and the
 // file. The hook sends paths absolute, with symlinks resolved as far as
-// they exist. The harness's IDs are kept for later steps (who has been
-// told what, subagents); this step answers from Cwd and Path.
+// they exist. SessionID and AgentID name the listener, the context a
+// warning lands in, so no fact is told to it twice.
 type CheckEditRequest struct {
 	Harness   string `json:"harness"`               // "claude-code"
-	Event     string `json:"event,omitempty"`       // the harness's event, e.g. PreToolUse
+	Event     string `json:"event,omitempty"`       // the harness's event: EventPreToolUse, EventSessionStart, EventSubagentStart, ...
+	Source    string `json:"source,omitempty"`      // SessionStart's source: startup, resume, clear or compact
 	Tool      string `json:"tool,omitempty"`        // e.g. Read, Edit, Write
 	ToolUseID string `json:"tool_use_id,omitempty"` // the harness's ID for this tool call
 	SessionID string `json:"session_id,omitempty"`
@@ -96,6 +97,26 @@ type CheckEditRequest struct {
 	Cwd       string `json:"cwd"`
 	Path      string `json:"path,omitempty"` // empty for a tool with no file
 }
+
+// Hook events the daemon decides on, as Claude Code names them.
+const (
+	EventPreToolUse    = "PreToolUse"    // Read, Edit, Write, NotebookEdit: warn, or block an edit
+	EventSessionStart  = "SessionStart"  // a roster of other agents' files; clear and compact also reset what the session was told
+	EventSubagentStart = "SubagentStart" // a roster for the new subagent
+)
+
+// SessionStart sources that start the session's context over, so it has
+// lost every warning: the daemon forgets what it told the session.
+const (
+	SourceClear   = "clear"
+	SourceCompact = "compact"
+)
+
+// Decisions in a check_edit answer.
+const (
+	DecisionWarn  = "warn"  // add the facts (or the roster) to the agent's context
+	DecisionBlock = "block" // deny the tool call, with the facts as the reason
+)
 
 // CheckEdit is the daemon's answer to a check_edit request: facts from
 // memory, never text to show as is.
@@ -113,6 +134,58 @@ type CheckEdit struct {
 	Changes   []AgentChange    `json:"changes"`         // every agent changing File, the caller's agent included, sorted by name
 	Conflicts []ConflictStatus `json:"conflicts"`       // every conflict in File, sorted by agents
 	Claim     *ClaimStatus     `json:"claim,omitempty"` // the claim on File, the caller's own included; absent if none
+
+	// What the hook does, decided from the facts that survived the
+	// re-check and what this listener has been told before: "" (print
+	// nothing), DecisionWarn or DecisionBlock. The hook builds its text
+	// from Facts or Roster alone.
+	Decision string `json:"decision,omitempty"`
+	// Enforce is the daemon's enodia.enforce: off, once or strict.
+	Enforce string `json:"enforce,omitempty"`
+	// Facts are what a warning or block says, about File: every fact the
+	// listener hasn't been told, conflicts first; a strict block also
+	// repeats the confirmed conflicts it was told about (Told set).
+	Facts []Fact `json:"facts,omitempty"`
+	// Roster answers SessionStart and SubagentStart: per other agent, the
+	// files it is changing, has created or has claimed, newest first.
+	Roster []RosterEntry `json:"roster,omitempty"`
+}
+
+// Kinds of fact.
+const (
+	FactConflict = "conflict" // merging the caller's agent's work with another's would conflict in the file (confirmed by the re-check)
+	FactChanging = "changing" // another agent is changing (or has deleted, or renamed) the file
+	FactCreated  = "created"  // another agent has created the file
+	FactClaimed  = "claimed"  // another agent holds the file's claim
+)
+
+// Fact is one thing another agent, or the base branch, is doing to a
+// file: structured, so the hook's text never carries free text from
+// another agent.
+type Fact struct {
+	Kind  string   `json:"kind"`  // one of the Fact* kinds
+	File  string   `json:"file"`  // relative to the worktree, slash-separated
+	Agent AgentRef `json:"agent"` // the other agent, or the base branch
+	// Worktree is the other agent's worktree, relative to the caller's
+	// (or to the main checkout); absent for the base branch.
+	Worktree string `json:"worktree,omitempty"`
+	Change   string `json:"change,omitempty"`   // changing and created: A, M, D or R
+	Claim    string `json:"claim,omitempty"`    // claimed: ClaimFirstChange or ClaimExplicit
+	Conflict string `json:"conflict,omitempty"` // conflict: its type, such as content or modify/delete
+	// At is when: the file's last change for changing and created (when
+	// Enodia saw a deletion), the claim's start for claimed; absent for a
+	// conflict, which was re-checked just now.
+	At   *time.Time `json:"at,omitempty"`
+	Told bool       `json:"told,omitempty"` // told before; only in a strict block
+}
+
+// RosterEntry is one other agent's files, for a session or subagent that
+// is starting.
+type RosterEntry struct {
+	Agent    AgentRef `json:"agent"`
+	Worktree string   `json:"worktree,omitempty"` // relative to the caller's worktree (or the main checkout)
+	Files    []Fact   `json:"files"`              // newest first, at most rosterFiles
+	More     int      `json:"more,omitempty"`     // files left out
 }
 
 // ClaimRequest claims files for the agent whose worktree holds Cwd (the
@@ -208,6 +281,15 @@ type AgentStatus struct {
 	// those files are gone; absent when there are no changes.
 	LastChange *time.Time `json:"last_change,omitempty"`
 	Error      string     `json:"error,omitempty"` // the last snapshot failure, until the next success
+	Counters   Counters   `json:"counters"`        // what hooks called from this agent's worktree were told
+}
+
+// Counters count what hooks told agents, since the daemon started.
+type Counters struct {
+	Warnings          int64 `json:"warnings"`            // warnings sent: at a Read, with an edit, and rosters
+	Blocks            int64 `json:"blocks"`              // edits denied
+	Retries           int64 `json:"retries"`             // first edit attempt on a file after a block on it
+	EditsAfterWarning int64 `json:"edits_after_warning"` // first edit of a file that went ahead after a warning about it
 }
 
 // FileChange is one changed file relative to the base.
@@ -242,6 +324,8 @@ type DaemonStatus struct {
 	LastError     string     `json:"last_error,omitempty"` // the last engine-wide error
 	Hooks         *HookStats `json:"hooks,omitempty"`      // absent until the first hook call
 	ClaimsLog     ClaimsLog  `json:"claims_log"`
+	Enforce       string     `json:"enforce"`  // enodia.enforce, read at start: off, once or strict
+	Counters      Counters   `json:"counters"` // every agent's, those of agents now gone and of callers in no agent's worktree included
 }
 
 // ClaimsLog is the state of the claims log in git. The daemon writes it

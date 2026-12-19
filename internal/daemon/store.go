@@ -21,8 +21,14 @@ import (
 type store struct {
 	repo, base, version string
 	repoRoot            string // the main checkout's folder, symlinks resolved
+	commonDir           string // the shared .git folder, for reading the base's tip
+	enforce             string // enodia.enforce; once if empty
 	pid                 int
 	started             time.Time
+
+	// refresh asks the engine to snapshot agents now; nil if there is no
+	// engine. Called without s.mu held.
+	refresh func(ids ...string)
 
 	mu        sync.RWMutex
 	ready     bool
@@ -39,6 +45,10 @@ type store struct {
 	claimsLog claimsLogState
 	notify    func() // tells the claims writer there are events to write; nil if there is none
 
+	// What each listener has been told, which facts exist, and the
+	// counters; guarded by mu.
+	mem memory
+
 	hooks hookTimes // its own lock: recording never waits on a status
 }
 
@@ -53,6 +63,7 @@ type claimsLogState struct {
 type agentState struct {
 	agent    watcher.Agent
 	root     string // the worktree's folder, symlinks resolved, for matching hook paths
+	gitDir   string // its git folder, for reading HEAD without git; "" if unknown
 	changes  []watcher.FileChange
 	modified time.Time // newest modification time of the changed files
 	seen     time.Time // when this work was reported
@@ -66,7 +77,15 @@ type agentState struct {
 // status.
 func newStore(repo, base, version string, pid int, started time.Time) *store {
 	return &store{repo: repo, base: base, version: version, repoRoot: resolve(repo), pid: pid, started: started.Round(0),
-		agents: map[string]*agentState{}, claims: claims.NewTracker()}
+		agents: map[string]*agentState{}, claims: claims.NewTracker(), mem: newMemory()}
+}
+
+// enforceMode returns enodia.enforce, once by default.
+func (s *store) enforceMode() string {
+	if s.enforce == "" {
+		return watcher.EnforceOnce
+	}
+	return s.enforce
 }
 
 // apply folds one engine result into the state.
@@ -103,6 +122,34 @@ func (s *store) apply(r watcher.Result) {
 	}
 	s.overlaps, s.conflicts = r.Overlaps, r.Conflicts
 	s.claimsChanged()
+	s.mem.note(s.currentFacts(), r.Time)
+}
+
+// currentFacts lists every fact the stored state holds, for every
+// listener alike. The caller holds s.mu.
+func (s *store) currentFacts() map[factKey]bool {
+	cur := map[factKey]bool{}
+	for id, a := range s.agents {
+		for _, c := range a.changes {
+			kind := FactChanging
+			if c.Kind == watcher.Added {
+				kind = FactCreated
+			}
+			cur[factKey{kind, id, c.Path}] = true
+			if c.OldPath != "" {
+				cur[factKey{FactChanging, id, c.OldPath}] = true
+			}
+		}
+	}
+	for _, c := range s.claims.Claims() {
+		cur[factKey{FactClaimed, c.Agent.ID, c.Path}] = true
+	}
+	for _, cf := range s.conflicts {
+		for _, f := range cf.Files {
+			cur[factKey{FactConflict, conflictAgents(cf), f.Path}] = true
+		}
+	}
+	return cur
 }
 
 // claimAgent names a for the claims log.
@@ -140,8 +187,10 @@ func (s *store) agent(a watcher.Agent) *agentState {
 		s.agents[a.ID] = st
 	}
 	if !ok || st.agent.Worktree.Path != a.Worktree.Path {
-		// Resolved here, as results arrive, so check_edit reads no files.
+		// Resolved here, as results arrive, so check_edit reads only the
+		// files its re-check needs.
 		st.root = resolve(a.Worktree.Path)
+		st.gitDir, _ = gitDirOf(st.root)
 	}
 	st.agent = a
 	return st
@@ -176,72 +225,6 @@ func within(root, path string) (string, bool) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
-}
-
-// checkEdit answers a hook from memory: the agent whose worktree holds
-// the caller's cwd, and every change and conflict in the file. Worktrees
-// can nest (Claude Code puts subagents' worktrees inside the main
-// checkout), so the deepest one holding a path wins.
-func (s *store) checkEdit(req CheckEditRequest) CheckEdit {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	ans := CheckEdit{Ready: s.ready, Changes: []AgentChange{}, Conflicts: []ConflictStatus{}}
-
-	caller := s.callerOf(req.Cwd)
-	if caller != nil {
-		ans.Agent = &AgentRef{ID: caller.agent.ID, Name: caller.agent.Name}
-	}
-
-	if req.Path == "" {
-		return ans
-	}
-	file, found, depth := "", false, -1
-	try := func(root string) {
-		if rel, ok := within(root, req.Path); ok && rel != "" && len(root) > depth {
-			file, found, depth = rel, true, len(root)
-		}
-	}
-	try(s.repoRoot)
-	for _, a := range s.agents {
-		try(a.root)
-	}
-	if !found {
-		return ans
-	}
-	ans.File = file
-	if c, ok := s.claims.On(file); ok {
-		cs := s.claimStatus(c)
-		ans.Claim = &cs
-	}
-
-	for _, a := range s.agents {
-		for _, c := range a.changes {
-			if c.Path == file || c.OldPath == file {
-				ans.Changes = append(ans.Changes, AgentChange{
-					Agent: AgentRef{ID: a.agent.ID, Name: a.agent.Name},
-					Kind:  c.Kind.String(), Path: c.Path, OldPath: c.OldPath,
-				})
-			}
-		}
-	}
-	sort.Slice(ans.Changes, func(i, j int) bool {
-		a, b := ans.Changes[i].Agent, ans.Changes[j].Agent
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		return a.ID < b.ID
-	})
-	for _, c := range s.conflicts {
-		for _, f := range c.Files {
-			if f.Path == file {
-				ans.Conflicts = append(ans.Conflicts, ConflictStatus{
-					Type: string(f.Type), File: f.Path,
-					A: AgentRef{ID: c.A.ID, Name: c.A.Name, Base: c.A.Base}, B: AgentRef{ID: c.B.ID, Name: c.B.Name, Base: c.B.Base},
-				})
-			}
-		}
-	}
-	return ans
 }
 
 // callerOf returns the agent whose worktree holds dir: the deepest one,
@@ -325,6 +308,7 @@ func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 		}
 	}
 	s.claimsChanged()
+	s.mem.note(s.currentFacts(), now)
 	return ans, nil
 }
 
@@ -344,6 +328,7 @@ func (s *store) loadClaims(commit string, cs []claims.Claim) {
 	defer s.mu.Unlock()
 	s.claims.Load(cs)
 	s.claimsLog.commit = commit
+	s.mem.note(s.currentFacts(), time.Now())
 }
 
 // claimsUnreadable records that the log could not be read at start, so
@@ -394,6 +379,7 @@ func (s *store) rebaseClaims(commit string, theirs []claims.Claim, batch []claim
 	}
 	s.claims.Rebase(theirs, batch, live, now)
 	s.claimsLog.commit = commit
+	s.mem.note(s.currentFacts(), now)
 }
 
 // hookWindow is how many recent check_edit requests the timings cover.
@@ -462,6 +448,8 @@ func (s *store) status(now time.Time) Status {
 			UptimeSeconds: int64(now.Sub(s.started) / time.Second), LastError: s.lastError,
 			Hooks:     s.hooks.stats(),
 			ClaimsLog: ClaimsLog{Ref: claims.Ref, Commit: s.claimsLog.commit, Pending: s.claims.Pending(), Error: s.claimsLog.err},
+			Enforce:   s.enforceMode(),
+			Counters:  s.mem.total,
 		},
 	}
 	if !s.claimsLog.written.IsZero() {
@@ -485,6 +473,9 @@ func (s *store) status(now time.Time) Status {
 			ChangedFiles: len(a.changes),
 			Changes:      make([]FileChange, len(a.changes)),
 			Error:        a.err,
+		}
+		if c, ok := s.mem.counters[a.agent.ID]; ok {
+			as.Counters = *c
 		}
 		for i, c := range a.changes {
 			as.Changes[i] = FileChange{Kind: c.Kind.String(), Path: c.Path, OldPath: c.OldPath}

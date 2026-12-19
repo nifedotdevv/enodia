@@ -456,7 +456,7 @@ func TestProtocol(t *testing.T) {
 	// Several requests on one connection, each answered on one line.
 	tests := []struct{ req, want string }{
 		{`{"v":1,"id":"a","type":"ping"}`, `"id":"a","type":"ping","ok":true,"ping":{`},
-		{`{"v":1,"type":"check_edit","check_edit":{"cwd":"/nowhere","path":"/nowhere/x"}}`, `"type":"check_edit","ok":true,"check_edit":{"ready":true,"changes":[],"conflicts":[]}`},
+		{`{"v":1,"type":"check_edit","check_edit":{"cwd":"/nowhere","path":"/nowhere/x"}}`, `"type":"check_edit","ok":true,"check_edit":{"ready":true,"changes":[],"conflicts":[],"enforce":"once"}`},
 		{`{"v":1,"type":"check_edit"}`, `"type":"check_edit","ok":false,"error":{"code":"bad_request"`},
 		{`{"v":1,"type":"claim_everything"}`, `"type":"claim_everything","ok":false,"error":{"code":"unknown_type"`},
 		{`{"type":"ping"}`, `"ok":false,"error":{"code":"bad_request","message":"missing protocol version`},
