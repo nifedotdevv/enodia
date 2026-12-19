@@ -153,10 +153,11 @@ func Run(ctx context.Context, opts Options) error {
 		shutdown: make(chan struct{}),
 		conns:    map[net.Conn]bool{},
 	}
+	s.store.commonDir, s.store.enforce = repo.CommonDir, cfg.EnforceMode()
 	if opts.allowUID != nil {
 		s.allowUID = *opts.allowUID
 	}
-	logger.Printf("watching %s (base %s), pid %d, socket %s", repo.Root, cfg.BaseBranch(), os.Getpid(), paths.Socket)
+	logger.Printf("watching %s (base %s, enodia.enforce %s), pid %d, socket %s", repo.Root, cfg.BaseBranch(), cfg.EnforceMode(), os.Getpid(), paths.Socket)
 	// Hooks find this daemon without git. If their walk would reach
 	// another repository, they would fail silently: say so here.
 	if hookRepo, err := FindRepoNoGit(opts.Dir); err != nil || hookRepo.CommonDir != repo.CommonDir {
@@ -217,6 +218,7 @@ func (s *server) serve(ctx context.Context, cfg watcher.Config) error {
 	if s.opts.wrapCheck != nil {
 		engine.WrapCheck(s.opts.wrapCheck)
 	}
+	s.store.refresh = engine.Refresh // set before any request is served
 	engineErr := make(chan error, 1)
 	go func() { engineErr <- engine.Run(ctx) }()
 
@@ -487,7 +489,10 @@ func (s *server) handle(line []byte) Response {
 			resp.Error = &Error{Code: CodeBadRequest, Message: "check_edit request has no \"check_edit\" field"}
 			return resp
 		}
-		ans := s.store.checkEdit(*req.CheckEdit)
+		ans, rec := s.store.checkEdit(*req.CheckEdit, time.Now())
+		if rec != nil {
+			s.log.Print(rec)
+		}
 		resp.CheckEdit = &ans
 	case TypeClaim:
 		if req.Claim == nil {

@@ -118,8 +118,10 @@ func TestPrintStatus(t *testing.T) {
 	st := daemon.Status{
 		Repo: "/src/app", Base: "main", Ready: true,
 		Agents: []daemon.AgentStatus{
-			{ID: b.ID, Name: b.Name, Branch: "feat/billing-ui", ChangedFiles: 1, LastChange: at(2 * time.Minute)},
-			{ID: a.ID, Name: a.Name, Branch: "feat/payments", ChangedFiles: 3, LastChange: at(5 * time.Second)},
+			{ID: b.ID, Name: b.Name, Branch: "feat/billing-ui", ChangedFiles: 1, LastChange: at(2 * time.Minute),
+				Counters: daemon.Counters{Warnings: 3, Blocks: 1, Retries: 1}},
+			{ID: a.ID, Name: a.Name, Branch: "feat/payments", ChangedFiles: 3, LastChange: at(5 * time.Second),
+				Counters: daemon.Counters{Warnings: 1, EditsAfterWarning: 1}},
 			{ID: "/w/c", Name: "c", Detached: true, Error: "snapshot failed:\nfatal: bad"},
 		},
 		Overlaps: []daemon.OverlapStatus{{File: "shared.go", Agents: []daemon.AgentRef{b, a}}},
@@ -133,7 +135,8 @@ func TestPrintStatus(t *testing.T) {
 		},
 		Daemon: daemon.DaemonStatus{PID: 4242, UptimeSeconds: 312, LastCheck: at(12 * time.Second),
 			Hooks:     &daemon.HookStats{Calls: 1204, P50Ms: 0.031, P99Ms: 0.142, MaxMs: 0.9},
-			ClaimsLog: daemon.ClaimsLog{Ref: "refs/enodia/claims", Error: "moving refs/enodia/claims:\nfatal: x"}},
+			ClaimsLog: daemon.ClaimsLog{Ref: "refs/enodia/claims", Error: "moving refs/enodia/claims:\nfatal: x"},
+			Enforce:   "once", Counters: daemon.Counters{Warnings: 4, Blocks: 1, Retries: 1, EditsAfterWarning: 1}},
 	}
 	var out bytes.Buffer
 	printStatus(&out, st, now)
@@ -156,6 +159,10 @@ Claims (2)
   api/routes.go  feat/billing-ui  explicit      14:50:00 (20m ago)
   shared.go      feat/payments    first change  15:06:00 (4m ago)
   ! claims log refs/enodia/claims: moving refs/enodia/claims:\nfatal: x
+
+Warnings (enodia.enforce=once): 4 sent, 1 block, 1 retry, 1 edit after a warning
+  feat/billing-ui  3 sent  1 block   1 retry    0 edits after a warning
+  feat/payments    1 sent  0 blocks  0 retries  1 edit after a warning
 
 Daemon: pid 4242, up 5m12s, last check 15:09:48 (12s ago)
 Hooks: 1204 calls, answered in 0.03 ms (p50), 0.14 ms (p99)
@@ -180,13 +187,34 @@ Hooks: 1204 calls, answered in 0.03 ms (p50), 0.14 ms (p99)
 
 	out.Reset()
 	printStatus(&out, daemon.Status{Repo: "/src/app", Base: "main", Daemon: daemon.DaemonStatus{PID: 1}}, now)
-	for _, s := range []string{"still taking first snapshots and merge checks", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "Claims: none", "no merge checks yet"} {
+	for _, s := range []string{"still taking first snapshots and merge checks", "No agents", "git worktree add", "Overlaps: none", "Conflicts: none", "Claims: none", "Warnings: none yet", "no merge checks yet"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("empty status should contain %q:\n%s", s, out.String())
 		}
 	}
 	if strings.Contains(out.String(), "Hooks:") {
 		t.Errorf("no hook line before the first hook call:\n%s", out.String())
+	}
+}
+
+// TestUpRefusesBadEnforce: any enodia.enforce but off, once or strict
+// stops `enodia up` with an error naming the setting, before a daemon
+// starts.
+func TestUpRefusesBadEnforce(t *testing.T) {
+	isolate(t)
+	r := gittest.NewRepo(t)
+	r.Run(r.Dir, "config", "enodia.enforce", "sometimes")
+	for _, args := range [][]string{nil, {"--foreground"}} {
+		c, out, errOut := testCLI(r)
+		code := c.up(args)
+		if code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), `git config enodia.enforce is "sometimes": use off, once or strict`) {
+			t.Errorf("up %v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+	repo, _ := daemon.FindRepo(t.Context(), r.Git(), r.Dir)
+	paths, _ := daemon.DefaultPaths(repo)
+	if _, ok := ping(paths); ok {
+		t.Error("a daemon is running")
 	}
 }
 

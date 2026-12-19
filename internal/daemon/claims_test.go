@@ -102,11 +102,11 @@ func TestStoreClaims(t *testing.T) {
 	}
 
 	// check_edit carries the file's claim, whoever asks.
-	ce := s.checkEdit(CheckEditRequest{Cwd: "/wt/b", Path: "/wt/b/new.go"})
+	ce, _ := s.checkEdit(CheckEditRequest{Cwd: "/wt/b", Path: "/wt/b/new.go"}, t0)
 	if ce.Claim == nil || ce.Claim.Agent.ID != a.ID || ce.Claim.File != "new.go" {
 		t.Errorf("check_edit claim = %+v", ce.Claim)
 	}
-	if ce := s.checkEdit(CheckEditRequest{Cwd: "/wt/b", Path: "/wt/b/free.go"}); ce.Claim != nil {
+	if ce, _ := s.checkEdit(CheckEditRequest{Cwd: "/wt/b", Path: "/wt/b/free.go"}, t0); ce.Claim != nil {
 		t.Errorf("check_edit on an unclaimed file has a claim: %+v", ce.Claim)
 	}
 

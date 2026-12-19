@@ -57,7 +57,7 @@ func (c *cli) status(args []string) int {
 }
 
 // printStatus writes the human view: agents, overlaps, conflicts,
-// claims, then one line on the daemon's health.
+// claims, what hooks told agents, then the daemon's health.
 func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	header := fmt.Sprintf("%s (base %s)", clean(st.Repo), clean(st.Base))
 	if !st.Ready {
@@ -144,6 +144,9 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	}
 	fmt.Fprintln(w)
 
+	printCounters(w, st)
+	fmt.Fprintln(w)
+
 	d := st.Daemon
 	health := fmt.Sprintf("Daemon: pid %d, up %s", d.PID, (time.Duration(d.UptimeSeconds) * time.Second).String())
 	if d.LastCheck != nil {
@@ -157,6 +160,36 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	fmt.Fprintln(w, health)
 	if h := d.Hooks; h != nil {
 		fmt.Fprintf(w, "Hooks: %d %s, answered in %.2f ms (p50), %.2f ms (p99)\n", h.Calls, plural(h.Calls, "call", "calls"), h.P50Ms, h.P99Ms)
+	}
+}
+
+// printCounters writes what hooks told agents since the daemon started:
+// the total, then each agent with anything to count.
+func printCounters(w io.Writer, st daemon.Status) {
+	title := "Warnings"
+	if st.Daemon.Enforce != "" {
+		title += " (enodia.enforce=" + clean(st.Daemon.Enforce) + ")"
+	}
+	if st.Daemon.Counters == (daemon.Counters{}) {
+		fmt.Fprintln(w, title+": none yet")
+		return
+	}
+	fmt.Fprintf(w, "%s: %s\n", title, strings.Join(counterParts(st.Daemon.Counters), ", "))
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, a := range st.Agents {
+		if a.Counters != (daemon.Counters{}) {
+			fmt.Fprintf(tw, "  %s\t%s\n", clean(a.Name), strings.Join(counterParts(a.Counters), "\t"))
+		}
+	}
+	tw.Flush()
+}
+
+func counterParts(c daemon.Counters) []string {
+	return []string{
+		fmt.Sprintf("%d sent", c.Warnings),
+		fmt.Sprintf("%d %s", c.Blocks, plural(c.Blocks, "block", "blocks")),
+		fmt.Sprintf("%d %s", c.Retries, plural(c.Retries, "retry", "retries")),
+		fmt.Sprintf("%d %s after a warning", c.EditsAfterWarning, plural(c.EditsAfterWarning, "edit", "edits")),
 	}
 }
 

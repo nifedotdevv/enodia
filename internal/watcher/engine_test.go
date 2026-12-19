@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -272,6 +271,29 @@ func TestEngineBurstIsOneSnapshot(t *testing.T) {
 	}
 }
 
+// TestEngineRefresh: Refresh snapshots a worktree straight away, without
+// waiting for the debounce, which here would never end; an unknown ID is
+// ignored.
+func TestEngineRefresh(t *testing.T) {
+	r := engineRepo(t)
+	a := r.AddWorktree("agent-a", "feat/a")
+	h := newHarness(t, r, func(e *Engine) { e.quiet, e.maxWait = time.Hour, time.Hour })
+	first := h.waitFor(0, 5*time.Second, "first snapshot", func(res Result) bool {
+		return res.Kind == ResultUpdated && res.Agent.Name == "feat/a"
+	})
+
+	from := h.mark()
+	r.Write(a, "src/new.go", "package app\n")
+	time.Sleep(300 * time.Millisecond) // the file event has reached the loop and armed the (hour-long) debounce
+	if got := h.resultsSince(from); len(got) != 0 {
+		t.Fatalf("results before Refresh: %v", got)
+	}
+	start := time.Now()
+	h.e.Refresh("/no/such/worktree", first.Agent.ID)
+	h.waitFor(from, 2*time.Second, "the refreshed snapshot", updatedWith("feat/a", "src/new.go"))
+	t.Logf("snapshot after Refresh in %s", time.Since(start).Round(time.Millisecond))
+}
+
 func TestEngineIgnoredFolders(t *testing.T) {
 	r := engineRepo(t)
 	a := r.AddWorktree("agent-a", "feat/a")
@@ -416,7 +438,7 @@ func TestEngineReportsConflicts(t *testing.T) {
 		return len(res.Conflicts) == 1
 	})
 	c := res.Conflicts[0]
-	if c.A.Name != "feat/a" || c.B.Name != "feat/b" || fmt.Sprint(c.Files) != "[{shared.go content}]" {
+	if c.A.Name != "feat/a" || c.B.Name != "feat/b" || conflictFiles(c) != "[shared.go content]" {
 		t.Fatalf("conflict = %+v, want feat/a × feat/b on shared.go (content)", c)
 	}
 	if len(res.Overlaps) != 1 || res.Overlaps[0].File != "shared.go" {
@@ -783,7 +805,7 @@ func TestEngineBaseMoveRechecks(t *testing.T) {
 	})
 	t.Logf("B vs main reported %s after main took A's work", time.Since(start).Round(time.Millisecond))
 	cf := final.Conflicts[0]
-	if cf.A.Name != "feat/b" || cf.B.Name != "main" || fmt.Sprint(cf.Files) != "[{shared.go content}]" {
+	if cf.A.Name != "feat/b" || cf.B.Name != "main" || conflictFiles(cf) != "[shared.go content]" {
 		t.Errorf("conflict = %+v, want feat/b vs main on shared.go (content)", cf)
 	}
 	for _, res := range h.resultsSince(from) {
@@ -830,13 +852,15 @@ func TestEngineBaseConflict(t *testing.T) {
 	res := h.waitFor(from, 4*time.Second, "for feat/a vs main", func(res Result) bool { return len(res.Conflicts) == 1 })
 	t.Logf("conflict with main reported %s after the commit", time.Since(start).Round(time.Millisecond))
 	cf := res.Conflicts[0]
-	want := merge.Conflict{
-		A:     merge.AgentRef{ID: a, Name: "feat/a"},
-		B:     merge.AgentRef{ID: "base:main", Name: "main", Base: true},
-		Files: []merge.FileConflict{{Path: "shared.go", Type: merge.ConflictContent}},
+	wantA, wantB := merge.AgentRef{ID: a, Name: "feat/a"}, merge.AgentRef{ID: "base:main", Name: "main", Base: true}
+	if cf.A != wantA || cf.B != wantB || conflictFiles(cf) != "[shared.go content]" {
+		t.Errorf("conflict = %+v, want feat/a vs main on shared.go (content)", cf)
 	}
-	if !reflect.DeepEqual(cf, want) {
-		t.Errorf("conflict = %+v, want %+v", cf, want)
+	// The inputs the daemon re-checks: A's head and blob, main's tip.
+	f := cf.Files[0]
+	if cf.HeadA != r.Run(a, "rev-parse", "HEAD") || cf.HeadB != r.Run(r.Dir, "rev-parse", "main") ||
+		f.A.Blob != r.Run(a, "hash-object", "shared.go") || f.B.Blob != r.Run(r.Dir, "rev-parse", "main:shared.go") || f.Base.Blob == "" {
+		t.Errorf("conflict inputs = heads %s %s, %+v", cf.HeadA, cf.HeadB, f)
 	}
 	if got := res.String(); !strings.Contains(got, "conflicts: feat/a vs main: shared.go (content)") {
 		t.Errorf("result line %q should name the conflict with main", got)
@@ -1002,4 +1026,14 @@ func TestEngineReadyWaitsForChecks(t *testing.T) {
 	if len(ready.Conflicts) != 1 || fmt.Sprint(ready.Conflicts[0].Paths()) != "[shared.go]" {
 		t.Errorf("ready should carry the conflict on shared.go: %s\n%s", ready, h.dump())
 	}
+}
+
+// conflictFiles lists a conflict's files as path and type, leaving out
+// the blobs: [path type ...].
+func conflictFiles(c merge.Conflict) string {
+	var out []string
+	for _, f := range c.Files {
+		out = append(out, f.Path+" "+string(f.Type))
+	}
+	return "[" + strings.Join(out, " ") + "]"
 }

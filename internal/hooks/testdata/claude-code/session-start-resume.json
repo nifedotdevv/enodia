@@ -1,0 +1,11 @@
+{
+  "session_id": "be953a12-4366-45db-acea-2362bb83f49d",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/be953a12-4366-45db-acea-2362bb83f49d.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "hook_event_name": "SessionStart",
+  "source": "resume",
+  "seconds_since_last_response": 11,
+  "context_tokens": 23763,
+  "prompt_cache_likely_expired": false,
+  "estimated_cache_write_usd": 0.0048
+}

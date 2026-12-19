@@ -66,17 +66,32 @@ const (
 	ConflictOther           ConflictType = "other"            // any other conflict git reports
 )
 
+// Entry is one side's version of a conflicted file: its mode and blob ID,
+// both empty when that side has no file at the path.
+type Entry struct {
+	Mode, Blob string
+}
+
 // FileConflict is one conflicted file.
 type FileConflict struct {
 	Path string
 	Type ConflictType
+	// The versions merge-tree merged at Path, from its conflicted-file
+	// lines: the merge base's (stage 1), A's (stage 2) and B's (stage 3).
+	// With the heads in Conflict, they let the daemon tell, without git,
+	// whether the result is still current: merging the same inputs gives
+	// the same answer.
+	Base, A, B Entry
 }
 
 // Conflict is a structured fact: merging two agents' current work would
 // conflict in these files.
 type Conflict struct {
-	A, B  AgentRef       // A.ID < B.ID
+	A, B  AgentRef       // A.ID < B.ID; for an agent and the base, the agent is A
 	Files []FileConflict // sorted by path
+	// The commits A's and B's work started from: each agent's HEAD when
+	// its snapshot was taken, or the base branch's tip that was merged.
+	HeadA, HeadB string
 }
 
 // Paths returns the conflicted file paths, sorted.
@@ -84,9 +99,10 @@ func (c Conflict) Paths() []string { return paths(c.Files) }
 
 // PairResult is the outcome of test-merging one pair of agents.
 type PairResult struct {
-	A, B  AgentRef       // A.ID < B.ID
-	Files []FileConflict // sorted by path; empty when the merge is clean
-	Err   error          // set if the pair could not be checked
+	A, B         AgentRef       // A.ID < B.ID; for an agent and the base, the agent is A
+	Files        []FileConflict // sorted by path; empty when the merge is clean
+	HeadA, HeadB string         // the commits each side's work started from (see Conflict)
+	Err          error          // set if the pair could not be checked
 }
 
 // Paths returns the conflicted file paths, sorted.
@@ -106,7 +122,7 @@ func (r PairResult) Conflict() (Conflict, bool) {
 	if r.Err != nil || len(r.Files) == 0 {
 		return Conflict{}, false
 	}
-	return Conflict{A: r.A, B: r.B, Files: r.Files}, true
+	return Conflict{A: r.A, B: r.B, Files: r.Files, HeadA: r.HeadA, HeadB: r.HeadB}, true
 }
 
 // Check test-merges every pair of agents that the overlap index says share
@@ -157,7 +173,8 @@ func CheckPairs(ctx context.Context, g *gitx.Git, pairs []overlap.Pair, sides ma
 		if !okA || !okB {
 			continue
 		}
-		r := PairResult{A: AgentRef{ID: sa.ID, Name: sa.Name, Base: sa.Base}, B: AgentRef{ID: sb.ID, Name: sb.Name, Base: sb.Base}}
+		r := PairResult{A: AgentRef{ID: sa.ID, Name: sa.Name, Base: sa.Base}, B: AgentRef{ID: sb.ID, Name: sb.Name, Base: sb.Base},
+			HeadA: sa.Head, HeadB: sb.Head}
 		if r.Err = ctx.Err(); r.Err != nil {
 			out = append(out, r)
 			continue
@@ -191,13 +208,14 @@ func SnapshotCommit(ctx context.Context, g *gitx.Git, s Side) (string, error) {
 
 // MergeCommits test-merges two commits with `git merge-tree --write-tree`
 // and returns the conflicted files, sorted by path, each with its conflict
-// type; none means the merge is clean.
+// type and the versions merged (a's as A, b's as B); none means the merge
+// is clean.
 // It touches no working folder or ref. merge-tree exits 1 both for
 // conflicts and for some errors (such as an unknown commit), so exit 1
 // counts as conflicts only when stdout starts with the merged tree's ID.
 func MergeCommits(ctx context.Context, g *gitx.Git, dir, a, b string) ([]FileConflict, error) {
 	out, err := g.RunWith(ctx, dir, gitx.Opts{Timeout: Timeout},
-		"merge-tree", "--write-tree", "-z", "--name-only", a, b)
+		"merge-tree", "--write-tree", "-z", a, b)
 	if err != nil {
 		var gerr *gitx.Error
 		if !errors.As(err, &gerr) || gerr.ExitCode != 1 {
@@ -222,25 +240,41 @@ func MergeCommits(ctx context.Context, g *gitx.Git, dir, a, b string) ([]FileCon
 	return nil, nil
 }
 
-// parseMergeTree reads `merge-tree --write-tree -z --name-only` output: the
-// merged tree's ID, then each conflicted file name, each ending in NUL.
-// An empty field ends the file list. Informational messages follow, each
-// as <count> NUL <path> NUL ... <type> NUL <message> NUL; their stable type
-// strings give each file its conflict type. Returns the files sorted by
-// path and without duplicates. A file with no recognised message gets
+// parseMergeTree reads `merge-tree --write-tree -z` output: the merged
+// tree's ID, then one line per version of each conflicted file,
+// "<mode> <blob> <stage>\t<path>", each ending in NUL. An empty field ends
+// those lines. Informational messages follow, each as <count> NUL <path>
+// NUL ... <type> NUL <message> NUL; their stable type strings give each
+// file its conflict type. Returns the files sorted by path, once each, with
+// the version of each stage. A file with no recognised message gets
 // ConflictOther.
 func parseMergeTree(out []byte) ([]FileConflict, error) {
 	fields := bytes.Split(out, []byte{0})
 	if !isObjectID(string(fields[0])) {
 		return nil, fmt.Errorf("merge-tree: output does not start with a tree ID: %q", truncate(out))
 	}
-	types := map[string]ConflictType{}
+	byPath := map[string]*FileConflict{}
 	var names []string
 	i := 1
 	for ; i < len(fields) && len(fields[i]) > 0; i++ {
-		if name := string(fields[i]); types[name] == "" {
-			types[name] = ConflictOther
+		mode, blob, stage, name, ok := parseStageLine(string(fields[i]))
+		if !ok {
+			return nil, fmt.Errorf("merge-tree: not a conflicted-file line: %q", truncate(fields[i]))
+		}
+		f := byPath[name]
+		if f == nil {
+			f = &FileConflict{Path: name, Type: ConflictOther}
+			byPath[name] = f
 			names = append(names, name)
+		}
+		e := Entry{Mode: mode, Blob: blob}
+		switch stage {
+		case 1:
+			f.Base = e
+		case 2:
+			f.A = e
+		case 3:
+			f.B = e
 		}
 	}
 	// Messages: skip the empty field that ended the list, then read each
@@ -257,17 +291,32 @@ func parseMergeTree(out []byte) ([]FileConflict, error) {
 			continue // informational, such as "Auto-merging"
 		}
 		for _, p := range paths {
-			if cur, ok := types[string(p)]; ok && rank(typ) > rank(cur) {
-				types[string(p)] = typ
+			if f, ok := byPath[string(p)]; ok && rank(typ) > rank(f.Type) {
+				f.Type = typ
 			}
 		}
 	}
 	sort.Strings(names)
 	files := make([]FileConflict, len(names))
 	for i, name := range names {
-		files[i] = FileConflict{Path: name, Type: types[name]}
+		files[i] = *byPath[name]
 	}
 	return files, nil
+}
+
+// parseStageLine reads one conflicted-file line: "<mode> <blob> <stage>",
+// a tab, then the path, which may itself hold tabs.
+func parseStageLine(line string) (mode, blob string, stage int, path string, ok bool) {
+	info, path, found := strings.Cut(line, "\t")
+	parts := strings.Split(info, " ")
+	if !found || path == "" || len(parts) != 3 || !isObjectID(parts[1]) {
+		return "", "", 0, "", false
+	}
+	stage, err := strconv.Atoi(parts[2])
+	if err != nil || stage < 1 || stage > 3 || len(parts[0]) != 6 {
+		return "", "", 0, "", false
+	}
+	return parts[0], parts[1], stage, path, true
 }
 
 // conflictType maps merge-tree's stable conflict-type string to a

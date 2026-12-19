@@ -37,6 +37,17 @@ type FileChange struct {
 	Kind    ChangeKind
 	Path    string // slash-separated, relative to the repository root
 	OldPath string // set only for Renamed
+
+	// The file's mode and blob ID in the merge base (for a rename, at
+	// OldPath) and in the snapshot, as `git diff --raw` gives them. Both
+	// are empty on the side with no file: the merge base for Added, the
+	// snapshot for Deleted. The daemon compares them with the file as it
+	// is now, without git, to tell whether a fact is still current.
+	OldMode, NewMode string
+	OldBlob, NewBlob string
+	// ModTime is the file's modification time when the snapshot was
+	// taken; zero for Deleted, or if the file was gone by then.
+	ModTime time.Time
 }
 
 // Paths returns every path this change touches.
@@ -114,29 +125,34 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 		return Snapshot{}, err
 	}
 
-	out, err = g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout}, "diff", "--name-status", "-z", "-M",
+	out, err = g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout}, "diff", "--raw", "-z", "-M", "--no-abbrev",
 		"--no-ext-diff", "--no-relative", s.MergeBase, s.Tree)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if s.Changes, err = ParseNameStatus(out); err != nil {
+	if s.Changes, err = ParseRaw(out); err != nil {
 		return Snapshot{}, err
 	}
-	s.Modified = newestModTime(dir, s.Changes)
+	s.Modified = stampModTimes(dir, s.Changes)
 	return s, nil
 }
 
-// newestModTime returns the newest modification time among the changed
-// files still present in dir, or zero if there are none.
-func newestModTime(dir string, changes []FileChange) time.Time {
+// stampModTimes sets each changed file's modification time, for the files
+// still present in dir, and returns the newest, or zero if there are none.
+func stampModTimes(dir string, changes []FileChange) time.Time {
 	var newest time.Time
-	for _, c := range changes {
+	for i := range changes {
+		c := &changes[i]
 		if c.Kind == Deleted {
 			continue
 		}
 		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(c.Path)))
-		if err == nil && info.ModTime().After(newest) {
-			newest = info.ModTime()
+		if err != nil {
+			continue
+		}
+		c.ModTime = info.ModTime()
+		if c.ModTime.After(newest) {
+			newest = c.ModTime
 		}
 	}
 	return newest
@@ -240,17 +256,20 @@ func revParse(ctx context.Context, g *gitx.Git, dir string, args ...string) (str
 	return strings.TrimSpace(string(out)), nil
 }
 
-// ParseNameStatus parses `git diff --name-status -z` output into changes
-// sorted by path. Type changes (T) count as Modified and copies (C) as an
-// added new path.
-func ParseNameStatus(data []byte) ([]FileChange, error) {
+// ParseRaw parses `git diff --raw -z --no-abbrev` output between two trees
+// into changes sorted by path. Each record is a header
+// ":<old mode> <new mode> <old blob> <new blob> <status>", then the path,
+// then a second path for renames and copies, each ending in NUL. Type
+// changes (T) count as Modified and copies (C) as an added new path. An
+// all-zero blob ID (no file on that side) is kept as empty.
+func ParseRaw(data []byte) ([]FileChange, error) {
 	fields := bytes.Split(data, []byte{0})
 	if n := len(fields); n > 0 && len(fields[n-1]) == 0 {
 		fields = fields[:n-1] // trailing NUL
 	}
 	next := func(i *int) (string, error) {
 		if *i >= len(fields) {
-			return "", fmt.Errorf("name-status: missing path after field %d", *i-1)
+			return "", fmt.Errorf("diff --raw: missing path after field %d", *i-1)
 		}
 		s := string(fields[*i])
 		*i++
@@ -259,37 +278,55 @@ func ParseNameStatus(data []byte) ([]FileChange, error) {
 
 	var out []FileChange
 	for i := 0; i < len(fields); {
-		status, _ := next(&i)
-		if status == "" {
-			return nil, fmt.Errorf("name-status: empty status in field %d", i-1)
+		header, _ := next(&i)
+		parts := strings.Fields(strings.TrimPrefix(header, ":"))
+		if !strings.HasPrefix(header, ":") || len(parts) != 5 || parts[4] == "" {
+			return nil, fmt.Errorf("diff --raw: bad record header %q", header)
 		}
+		c := FileChange{OldMode: parts[0], NewMode: parts[1], OldBlob: blobID(parts[2]), NewBlob: blobID(parts[3])}
+		if c.OldBlob == "" {
+			c.OldMode = ""
+		}
+		if c.NewBlob == "" {
+			c.NewMode = ""
+		}
+		status := parts[4]
 		path, err := next(&i)
 		if err != nil {
 			return nil, err
 		}
-		var c FileChange
 		switch status[0] {
 		case 'A':
-			c = FileChange{Kind: Added, Path: path}
+			c.Kind, c.Path = Added, path
 		case 'M', 'T', 'U':
-			c = FileChange{Kind: Modified, Path: path}
+			c.Kind, c.Path = Modified, path
 		case 'D':
-			c = FileChange{Kind: Deleted, Path: path}
+			c.Kind, c.Path = Deleted, path
 		case 'R', 'C':
 			newPath, err := next(&i)
 			if err != nil {
 				return nil, err
 			}
 			if status[0] == 'R' {
-				c = FileChange{Kind: Renamed, Path: newPath, OldPath: path}
+				c.Kind, c.Path, c.OldPath = Renamed, newPath, path
 			} else {
-				c = FileChange{Kind: Added, Path: newPath}
+				c.Kind, c.Path = Added, newPath
+				c.OldMode, c.OldBlob = "", "" // the copy's new path had no file in the base
 			}
 		default:
-			return nil, fmt.Errorf("name-status: unknown status %q", status)
+			return nil, fmt.Errorf("diff --raw: unknown status %q", status)
 		}
 		out = append(out, c)
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Path < out[b].Path })
 	return out, nil
+}
+
+// blobID returns id, or "" if it is all zeros: git's "no file" in --raw
+// output.
+func blobID(id string) string {
+	if strings.Trim(id, "0") == "" {
+		return ""
+	}
+	return id
 }

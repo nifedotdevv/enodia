@@ -191,7 +191,8 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - **A warning at the Read comes first only if the agent reads the file with the Read tool before editing it.** Newer models can edit a file they haven't read, and reads and edits through Bash aren't hooked. The block covers confirmed conflicts; the demo measures the share of warnings that arrive before the edit.
 - **Agents may ignore warnings** (a PRD risk). Short, specific facts, the block for confirmed conflicts and the "edits after a warning" counter make it visible when they do.
 - **For about a second after each change to the file**, the re-check can't confirm a conflict, so nothing is blocked then.
-- **`SessionStart` with `clear` or `compact`, and context from `SubagentStart`, weren't captured in the spike.** This step checks both first; without them, rosters fall back to the first Read.
+- **`SessionStart` with `clear` or `compact`, and context from `SubagentStart`, weren't captured in the spike.** Checked at the start of this step (Claude Code 2.1.353): `SessionStart` fires with `startup`, `resume`, `compact` and `clear`; `compact` keeps the session ID while `clear` starts a new one; `SubagentStart`'s `additionalContext` reaches the subagent, and its payload carries `agent_id`. The payloads are fixtures in `internal/hooks/testdata/claude-code`.
+- **Hashing on the request path.** Files over 4 MiB are not hashed, so their conflicts are never confirmed: warnings say only that the other agent is changing the file.
 - **`strict` can hold two agents on one file.** The way out is for one of them to undo its change, or for the user to switch to `once`.
 
 ### 2.4 `enodia install claude-code`

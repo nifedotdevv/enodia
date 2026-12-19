@@ -31,3 +31,9 @@ func lockFile(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// openNoFollow opens path to read without following a final symlink and
+// without waiting: a FIFO put there opens at once instead of blocking.
+func openNoFollow(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}

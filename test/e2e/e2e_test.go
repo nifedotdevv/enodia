@@ -578,11 +578,11 @@ func (h *harness) hook(dir string, payload []byte) (stdout, stderr string, code 
 	return out.String(), errOut.String(), code, took
 }
 
-// recordedEdit is the PreToolUse payload Claude Code sent for an Edit in
-// the hooks spike, moved into worktree and aimed at its calc.go.
-func recordedEdit(t *testing.T, worktree string) []byte {
+// recorded is a payload Claude Code sent in the hooks spike, moved into
+// worktree and, if it names a file, aimed at its calc.go.
+func recorded(t *testing.T, fixture, worktree string) []byte {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "internal", "hooks", "testdata", "claude-code", "edit-main-thread.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "internal", "hooks", "testdata", "claude-code", fixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,10 +590,57 @@ func recordedEdit(t *testing.T, worktree string) []byte {
 	return bytes.ReplaceAll(data, []byte(worktree+"/notes/a.txt"), []byte(worktree+"/"+file))
 }
 
-// TestHook: the real binary as a Claude Code hook. With the daemon up it
-// reaches the daemon without git, prints nothing and exits 0, and status
-// counts the calls; with the daemon down it still prints nothing and exits
-// 0. Prints the hook's whole time per call, process start included.
+// recordedEdit is the PreToolUse payload Claude Code sent for an Edit in
+// the hooks spike, moved into worktree and aimed at its calc.go.
+func recordedEdit(t *testing.T, worktree string) []byte {
+	return recorded(t, "edit-main-thread.json", worktree)
+}
+
+// recordedSession is the session's ID in the main-thread fixtures.
+const recordedSession = "590d90c2-e71c-410a-9b12-569ab80ac354"
+
+// inSession gives a recorded main-thread payload another session ID: a
+// new listener, told nothing yet.
+func inSession(payload []byte, session string) []byte {
+	return bytes.ReplaceAll(payload, []byte(recordedSession), []byte(session))
+}
+
+// hookOut is what the hook printed, as Claude Code reads it.
+type hookOut struct {
+	HookSpecificOutput struct {
+		HookEventName            string `json:"hookEventName"`
+		AdditionalContext        string `json:"additionalContext"`
+		PermissionDecision       string `json:"permissionDecision"`
+		PermissionDecisionReason string `json:"permissionDecisionReason"`
+	} `json:"hookSpecificOutput"`
+}
+
+// runHook runs the hook and decodes what it printed; "" decodes to zero.
+func (h *harness) runHook(dir string, payload []byte) (hookOut, time.Duration) {
+	h.t.Helper()
+	out, errOut, code, took := h.hook(dir, payload)
+	var o hookOut
+	if code != 0 || errOut != "" {
+		h.t.Fatalf("hook: exit %d, stderr %q", code, errOut)
+	}
+	if out != "" {
+		if err := json.Unmarshal([]byte(out), &o); err != nil || !strings.HasSuffix(out, "\n") || strings.Count(out, "\n") != 1 {
+			h.t.Fatalf("hook printed %q: not one JSON line (%v)", out, err)
+		}
+		if d := o.HookSpecificOutput.PermissionDecision; d != "" && d != "deny" {
+			h.t.Fatalf("hook answered %q: Enodia never answers allow or ask", d)
+		}
+	}
+	return o, took
+}
+
+// TestHook: the real binary as a Claude Code hook, with no git on PATH.
+// With the daemon up it reaches the daemon, and status counts the calls:
+// an edit into a conflict from a session never told about it is blocked,
+// each call re-checking the conflict by reading files; from one session
+// the retry and every later call print nothing. With the daemon down it
+// prints nothing and exits 0. Prints the hook's whole time per call,
+// process start included, for both paths.
 func TestHook(t *testing.T) {
 	h := newHarness(t)
 	h.up()
@@ -603,40 +650,167 @@ func TestHook(t *testing.T) {
 
 	const n = 300
 	payload := recordedEdit(t, h.a)
-	took := make([]time.Duration, n)
-	for i := range took {
-		out, errOut, code, d := h.hook(h.a, payload)
-		if code != 0 || out != "" || errOut != "" {
-			t.Fatalf("hook call %d: exit %d, stdout %q, stderr %q; want exit 0 and no output", i, code, out, errOut)
+	measure := func(what string, payloadFor func(i int) []byte, check func(i int, o hookOut)) (p50, p99, max time.Duration) {
+		took := make([]time.Duration, n)
+		for i := range took {
+			o, d := h.runHook(h.a, payloadFor(i))
+			check(i, o)
+			took[i] = d
 		}
-		took[i] = d
+		sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+		p50, p99, max = took[n/2], took[n*99/100-1], took[n-1]
+		t.Logf("hook, whole process (exec to exit), %s, %d calls: p50 %s, p99 %s, max %s (PRD budget 50 ms; fails open at 200 ms)",
+			what, n, p50.Round(100*time.Microsecond), p99.Round(100*time.Microsecond), max.Round(100*time.Microsecond))
+		return p50, p99, max
 	}
-	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
-	p50, p99, max := took[n/2], took[n*99/100-1], took[n-1]
-
+	_, p99, _ := measure("new session each call: re-check and block", func(i int) []byte { return inSession(payload, fmt.Sprintf("s-%d", i)) },
+		func(i int, o hookOut) {
+			if o.HookSpecificOutput.PermissionDecision != "deny" || !strings.HasPrefix(o.HookSpecificOutput.PermissionDecisionReason, "Enodia blocked this edit once: ") {
+				t.Fatalf("call %d: %+v, want a block", i, o)
+			}
+		})
 	st := h.status()
+	if hs := st.Daemon.Hooks; hs != nil {
+		t.Logf("daemon's time per check_edit, re-check and block: p50 %.3f ms, p99 %.3f ms, max %.3f ms", hs.P50Ms, hs.P99Ms, hs.MaxMs)
+	}
+	_, p99told, _ := measure("one session: blocked once, then told", func(int) []byte { return payload },
+		func(i int, o hookOut) {
+			if blocked := o.HookSpecificOutput.PermissionDecision == "deny"; blocked != (i == 0) || i > 0 && o != (hookOut{}) {
+				t.Fatalf("call %d: %+v, want a block on the first call only, then nothing", i, o)
+			}
+		})
+
+	st = h.status()
 	hs := st.Daemon.Hooks
-	if hs == nil || hs.Calls != n {
-		t.Fatalf("status counts %+v hook calls, want %d: the hook did not reach the daemon\nlog:\n%s", hs, n, h.log())
+	if hs == nil || hs.Calls != 2*n {
+		t.Fatalf("status counts %+v hook calls, want %d: the hook did not reach the daemon\nlog:\n%s", hs, 2*n, h.log())
+	}
+	t.Logf("daemon's time per check_edit, mostly told: p50 %.3f ms, p99 %.3f ms, max %.3f ms", hs.P50Ms, hs.P99Ms, hs.MaxMs)
+	if c := st.Daemon.Counters; c.Blocks != n+1 || c.Retries != 1 {
+		t.Errorf("counters %+v, want %d blocks and 1 retry", c, n+1)
 	}
 	out, errOut, code := h.enodia("status")
-	if code != 0 || !strings.Contains(out, fmt.Sprintf("Hooks: %d calls, answered in ", n)) {
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("Hooks: %d calls, answered in ", 2*n)) {
 		t.Errorf("enodia status: exit %d, want 0 and a Hooks line:\n%s%s", code, out, errOut)
 	}
 	if strings.Contains(h.log(), "hooks will not find") {
 		t.Errorf("the daemon says hooks will not find it:\n%s", h.log())
 	}
-	t.Logf("hook, whole process (exec to exit), %d calls with the daemon up: p50 %s, p99 %s, max %s (PRD budget 50 ms; fails open at 200 ms)",
-		n, p50.Round(100*time.Microsecond), p99.Round(100*time.Microsecond), max.Round(100*time.Microsecond))
-	t.Logf("daemon's time per check_edit, from status: p50 %.3f ms, p99 %.3f ms, max %.3f ms", hs.P50Ms, hs.P99Ms, hs.MaxMs)
-	if p99 > 200*time.Millisecond {
-		t.Errorf("hook p99 %s, over the 200 ms fail-open limit", p99)
+	for what, d := range map[string]time.Duration{"re-check and block": p99, "told": p99told} {
+		if d > 200*time.Millisecond {
+			t.Errorf("hook p99 %s (%s), over the 200 ms fail-open limit", d, what)
+		}
 	}
 
 	h.down()
-	out, errOut, code, d := h.hook(h.a, payload)
-	t.Logf("hook with no daemon: exit %d in %s", code, d.Round(100*time.Microsecond))
-	if code != 0 || out != "" || errOut != "" || d > 200*time.Millisecond {
-		t.Errorf("hook with no daemon: exit %d, stdout %q, stderr %q, took %s; want exit 0, no output, under 200 ms", code, out, errOut, d)
+	o, d := h.runHook(h.a, payload)
+	t.Logf("hook with no daemon: printed %v in %s", o != (hookOut{}), d.Round(100*time.Microsecond))
+	if o != (hookOut{}) || d > 200*time.Millisecond {
+		t.Errorf("hook with no daemon: %+v, took %s; want no output, under 200 ms", o, d)
+	}
+}
+
+// TestWarnings: what agents see, through the real binary and recorded
+// payloads. With the default enodia.enforce (once): a session starting in
+// B gets a roster; B's Read of the conflicted file is warned with the
+// conflict (re-checked) and A's change; A, never told, is blocked once
+// and its retry goes through; an edit made right after a change, before
+// the conflict is checked again, is not blocked; status counts it all.
+// Then strict blocks every edit while the conflict lasts, off never
+// blocks, and a clean overlap is never blocked.
+func TestWarnings(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.r.Write(h.a, file, calc(map[int]string{8: "func f08() int { return 800 } // A"}))
+	h.r.Write(h.b, file, calc(map[int]string{8: "func f08() int { return -8 } // B"}))
+	h.poll("conflict between A and B", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+
+	// B's session is its own listener; A's edits use the recorded session.
+	const startSession = "be953a12-4366-45db-acea-2362bb83f49d" // in the SessionStart fixtures
+	start := bytes.ReplaceAll(recorded(t, "session-start-startup.json", h.b), []byte(startSession), []byte("session-b"))
+	read := inSession(recorded(t, "read-main-thread.json", h.b), "session-b")
+	o, _ := h.runHook(h.b, start)
+	if c := o.HookSpecificOutput; c.HookEventName != "SessionStart" ||
+		!strings.Contains(c.AdditionalContext, "Enodia: feat/a (worktree ../agent-a) is working on calc.go (changed ") {
+		t.Errorf("session start in B: %+v, want a roster naming A's calc.go", c)
+	}
+	o, _ = h.runHook(h.b, read)
+	if c := o.HookSpecificOutput; c.HookEventName != "PreToolUse" || c.PermissionDecision != "" ||
+		c.AdditionalContext != "Enodia: your changes to calc.go conflict with feat/a (content conflict, re-checked just now)." {
+		t.Errorf("B's Read: %+v, want the conflict as context (A's change came with the roster)", c)
+	}
+	if o, _ = h.runHook(h.b, read); o != (hookOut{}) {
+		t.Errorf("B reads again: %+v, want nothing", o)
+	}
+
+	edit := recordedEdit(t, h.a)
+	o, _ = h.runHook(h.a, edit)
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason,
+		"Enodia blocked this edit once: your changes to calc.go conflict with feat/b (content conflict, re-checked just now).") ||
+		!strings.HasSuffix(c.PermissionDecisionReason, "Retrying the edit will go through.") {
+		t.Errorf("A's first edit: %+v, want a block", c)
+	}
+	if o, _ = h.runHook(h.a, edit); o != (hookOut{}) {
+		t.Errorf("A's retry: %+v, want nothing", o)
+	}
+
+	// Stale: A changes the file again and edits at once, inside the
+	// debounce: the stored conflict no longer matches what is on disk.
+	h.r.Write(h.a, file, calc(map[int]string{8: "func f08() int { return 801 } // A again"}))
+	o, _ = h.runHook(h.a, inSession(edit, "fresh-session"))
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" || strings.Contains(c.AdditionalContext, "conflict") {
+		t.Errorf("edit right after a change: %+v, want no block and no conflict", c)
+	}
+	if !strings.Contains(h.log(), `conflict "feat/b" content "calc.go": feat/a's copy changed`) {
+		t.Errorf("the daemon log has no stale re-check:\n%s", h.log())
+	}
+
+	st := h.status()
+	if st.Daemon.Enforce != "once" || st.Daemon.Counters.Blocks != 1 || st.Daemon.Counters.Retries != 1 || st.Daemon.Counters.Warnings < 2 {
+		t.Errorf("status: enforce %q, counters %+v", st.Daemon.Enforce, st.Daemon.Counters)
+	}
+	out, _, _ := h.enodia("status")
+	if !strings.Contains(out, "Warnings (enodia.enforce=once): ") || !strings.Contains(out, "1 block, 1 retry") {
+		t.Errorf("enodia status has no counters line:\n%s", out)
+	}
+	h.down()
+
+	// strict: every edit of the file is blocked while the conflict lasts.
+	h.r.Run(h.r.Dir, "config", "enodia.enforce", "strict")
+	h.up()
+	h.poll("the conflict again", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+	for i := range 3 {
+		o, _ = h.runHook(h.a, edit)
+		reason := o.HookSpecificOutput.PermissionDecisionReason
+		if o.HookSpecificOutput.PermissionDecision != "deny" || !strings.HasPrefix(reason, "Enodia blocked this edit: ") ||
+			!strings.HasSuffix(reason, "Edits to this file are blocked while the conflict lasts (enodia.enforce=strict).") {
+			t.Errorf("strict, edit %d: %+v, want a block", i, o.HookSpecificOutput)
+		}
+	}
+	h.down()
+
+	// off: a warning, never a block.
+	h.r.Run(h.r.Dir, "config", "enodia.enforce", "off")
+	h.up()
+	h.poll("the conflict again", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+	o, _ = h.runHook(h.a, edit)
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" || !strings.HasPrefix(c.AdditionalContext, "Enodia: your changes to calc.go conflict with feat/b") {
+		t.Errorf("off, edit: %+v, want a warning", c)
+	}
+	h.down()
+
+	// A clean overlap, in strict: a warning, never a block.
+	h.r.Run(h.r.Dir, "config", "enodia.enforce", "strict")
+	h.r.Write(h.b, file, calc(map[int]string{18: "func f18() int { return -18 } // B"}))
+	h.up()
+	h.poll("a clean overlap", time.Now(), func(st daemon.Status) bool {
+		return len(st.Overlaps) == 1 && len(st.Conflicts) == 0 && st.Daemon.LastCheck != nil
+	})
+	o, _ = h.runHook(h.a, edit)
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" || !strings.Contains(c.AdditionalContext, "Enodia: feat/b (worktree ../agent-b) is also changing calc.go") {
+		t.Errorf("clean overlap, strict: %+v, want a warning about B's change", c)
+	}
+	if o, _ = h.runHook(h.a, edit); o != (hookOut{}) {
+		t.Errorf("clean overlap, second edit: %+v, want nothing", o)
 	}
 }

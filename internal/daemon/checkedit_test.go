@@ -90,8 +90,12 @@ func TestCheckEdit(t *testing.T) {
 }
 
 // TestCheckEditLatency: the daemon's own time per check_edit, as status
-// reports it, is under 1 ms at p99. Each request comes on a new
-// connection, as each hook process makes one.
+// reports it, for an Edit of a file with three conflicts. Each request
+// comes on a new connection, as each hook process makes one. Two paths:
+// a listener that has been told every fact (no file is read: under 1 ms
+// at p99), and a new listener on every call, so every call re-checks
+// three conflicts and three changes by hashing files and reading HEADs,
+// and blocks (under 5 ms at p99, a tenth of the hook's 50 ms budget).
 func TestCheckEditLatency(t *testing.T) {
 	r := daemonRepo(t)
 	var dirs []string
@@ -117,35 +121,52 @@ func TestCheckEditLatency(t *testing.T) {
 	})
 
 	const n = 1000
-	rtt := make([]time.Duration, n)
-	for i := range rtt {
-		start := time.Now()
-		c, err := Dial(d.paths.Socket, 2*time.Second)
-		if err != nil {
-			t.Fatal(err)
+	measure := func(what string, session func(i int) string, want string) *HookStats {
+		t.Helper()
+		rtt := make([]time.Duration, n)
+		for i := range rtt {
+			start := time.Now()
+			c, err := Dial(d.paths.Socket, 2*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := dirs[i%len(dirs)]
+			ans, err := c.CheckEdit(CheckEditRequest{Harness: "claude-code", Event: EventPreToolUse, Tool: "Edit",
+				SessionID: session(i), Cwd: dir, Path: filepath.Join(dir, "shared.go")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Close()
+			rtt[i] = time.Since(start)
+			if i >= len(dirs) && ans.Decision != want {
+				t.Fatalf("%s, call %d: decision %q, want %q", what, i, ans.Decision, want)
+			}
 		}
-		dir := dirs[i%len(dirs)]
-		if _, err := c.CheckEdit(CheckEditRequest{Harness: "claude-code", Tool: "Edit", Cwd: dir, Path: filepath.Join(dir, "shared.go")}); err != nil {
-			t.Fatal(err)
-		}
-		c.Close()
-		rtt[i] = time.Since(start)
+		sort.Slice(rtt, func(i, j int) bool { return rtt[i] < rtt[j] })
+		st := d.waitStatus(time.Second, "status", func(Status) bool { return true })
+		h := st.Daemon.Hooks
+		t.Logf("check_edit, %s, daemon's own time over the last %d: p50 %.3f ms, p99 %.3f ms, max %.3f ms", what, min(n, hookWindow), h.P50Ms, h.P99Ms, h.MaxMs)
+		t.Logf("check_edit, %s, client round trip with dial over %d: p50 %s, p99 %s, max %s", what, n,
+			rtt[n/2].Round(time.Microsecond), rtt[n*99/100-1].Round(time.Microsecond), rtt[n-1].Round(time.Microsecond))
+		return h
 	}
-	sort.Slice(rtt, func(i, j int) bool { return rtt[i] < rtt[j] })
-	st := d.waitStatus(time.Second, "status", func(Status) bool { return true })
-	h := st.Daemon.Hooks
-	if h == nil || h.Calls != n {
-		t.Fatalf("hook stats = %+v, want %d calls", h, n)
+	told := measure("facts already told", func(int) string { return "one-session" }, "")
+	if told.Calls != n {
+		t.Fatalf("hook stats = %+v, want %d calls", told, n)
 	}
-	t.Logf("check_edit, daemon's own time over the last %d: p50 %.3f ms, p99 %.3f ms, max %.3f ms", min(n, hookWindow), h.P50Ms, h.P99Ms, h.MaxMs)
-	t.Logf("check_edit, client round trip with dial over %d: p50 %s, p99 %s, max %s", n,
-		rtt[n/2].Round(time.Microsecond), rtt[n*99/100-1].Round(time.Microsecond), rtt[n-1].Round(time.Microsecond))
+	rechecked := measure("re-check and block on every call", func(i int) string { return fmt.Sprintf("session-%d", i) }, DecisionBlock)
+	if rechecked.Calls != 2*n {
+		t.Fatalf("hook stats = %+v, want %d calls", rechecked, 2*n)
+	}
 	if raceEnabled {
-		t.Log("race detector on: the 1 ms target is not checked")
+		t.Log("race detector on: the time targets are not checked")
 		return
 	}
-	if h.P99Ms >= 1 {
-		t.Errorf("daemon's p99 %.3f ms, want under 1 ms", h.P99Ms)
+	if told.P99Ms >= 1 {
+		t.Errorf("facts already told: daemon's p99 %.3f ms, want under 1 ms", told.P99Ms)
+	}
+	if rechecked.P99Ms >= 5 {
+		t.Errorf("re-check on every call: daemon's p99 %.3f ms, want under 5 ms", rechecked.P99Ms)
 	}
 }
 

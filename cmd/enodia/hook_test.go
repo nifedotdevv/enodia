@@ -260,8 +260,9 @@ func daemonStatus(t testing.TB, dir string) daemon.Status {
 }
 
 // TestHookAsksDaemon: with a real daemon and no git on PATH, each recorded
-// payload reaches the daemon, silently, and the daemon's answer names the
-// right agent and file.
+// payload reaches the daemon, and the daemon's answer names the right
+// agent and file. Edits of files no other agent touches print nothing; the
+// subagent starting gets a roster of the two agents changing shared.go.
 func TestHookAsksDaemon(t *testing.T) {
 	isolate(t)
 	r := gittest.NewRepo(t)
@@ -291,20 +292,28 @@ func TestHookAsksDaemon(t *testing.T) {
 		stdin     []byte
 		wantAgent string // "" for no agent
 		wantFile  string
+		wantOut   []string // what stdout holds; nothing if empty
 	}{
-		{"Edit in a worktree", payload(t, "edit-main-thread.json", a, ""), a, "notes/a.txt"},
-		{"Write of a new file in a new folder", payload(t, "write-main-thread.json", a, ""), a, "notes/b.txt"},
-		{"NotebookEdit", payload(t, "notebookedit-main-thread.json", a, ""), a, "notes/n.ipynb"},
-		{"cwd and path through a symlink", payload(t, "edit-main-thread.json", link, ""), a, "notes/a.txt"},
-		{"subagent in the shared main checkout", payload(t, "edit-shared-folder-subagent.json", r.Dir, ""), "", "shared/one.txt"},
-		{"worktree subagent nested in the checkout", payload(t, "edit-worktree-subagent.json", r.Dir, ""), nested, "shared.txt"},
-		{"SubagentStart, no file", payload(t, "subagent-start.json", r.Dir, nested), nested, ""},
+		{"Edit in a worktree", payload(t, "edit-main-thread.json", a, ""), a, "notes/a.txt", nil},
+		{"Write of a new file in a new folder", payload(t, "write-main-thread.json", a, ""), a, "notes/b.txt", nil},
+		{"NotebookEdit", payload(t, "notebookedit-main-thread.json", a, ""), a, "notes/n.ipynb", nil},
+		{"cwd and path through a symlink", payload(t, "edit-main-thread.json", link, ""), a, "notes/a.txt", nil},
+		{"subagent in the shared main checkout", payload(t, "edit-shared-folder-subagent.json", r.Dir, ""), "", "shared/one.txt", nil},
+		{"worktree subagent nested in the checkout", payload(t, "edit-worktree-subagent.json", r.Dir, ""), nested, "shared.txt", nil},
+		{"SubagentStart, no file", payload(t, "subagent-start.json", r.Dir, nested), nested, "", []string{
+			`{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"Enodia: other agents are working in this repository.\n`,
+			`Enodia: feat/a (worktree ../../../../agent-a) is working on shared.go (changed `,
+			`Enodia: feat/b (worktree ../../../../agent-b) is working on shared.go (changed `}},
 	}
 	before := daemonStatus(t, r.Dir).Daemon.Hooks
 	for i, tc := range cases {
 		res := runHook(t, []string{"claude-code"}, bytes.NewReader(tc.stdin))
-		if res.code != 0 || res.stdout != "" || res.stderr != "" {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q; want exit 0 and no output", tc.name, res.code, res.stdout, res.stderr)
+		out := res.stdout != ""
+		for _, want := range tc.wantOut {
+			out = out && strings.Contains(res.stdout, want)
+		}
+		if res.code != 0 || out != (len(tc.wantOut) > 0) || res.stderr != "" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want exit 0 and stdout with %q", tc.name, res.code, res.stdout, res.stderr, tc.wantOut)
 		}
 		st := daemonStatus(t, r.Dir)
 		calls := int64(0)
