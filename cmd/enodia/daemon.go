@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nifedotdevv/enodia/internal/daemon"
+	"github.com/nifedotdevv/enodia/internal/watcher"
 )
 
 const (
@@ -121,6 +122,11 @@ func (c *cli) upBackground() int {
 	if p, ok := ping(paths); ok {
 		fmt.Fprintf(c.stdout, "enodia is already running for %s (pid %d)\n", repo.Root, p.PID)
 		return 0
+	}
+	// A bad setting would stop the daemon at once; say so here, plainly.
+	if _, err := watcher.LoadConfig(context.Background(), c.git, c.dir); err != nil {
+		fmt.Fprintf(c.stderr, "enodia: %v\n", err)
+		return 1
 	}
 	if err := daemon.EnsurePrivateDir(paths.StateDir); err != nil {
 		fmt.Fprintf(c.stderr, "enodia: %v\n", err)
