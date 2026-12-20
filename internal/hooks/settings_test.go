@@ -243,6 +243,55 @@ func TestInstallSettingsText(t *testing.T) {
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/user/go/bin/enodia",
+            "args": [
+              "hook",
+              "claude-code"
+            ],
+            "timeout": 1,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/user/go/bin/enodia",
+            "args": [
+              "hook",
+              "claude-code"
+            ],
+            "timeout": 1,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/user/go/bin/enodia",
+            "args": [
+              "hook",
+              "claude-code"
+            ],
+            "timeout": 1,
+            "onFailure": "continue"
+          }
+        ]
+      }
     ]
   }
 }
@@ -251,7 +300,7 @@ func TestInstallSettingsText(t *testing.T) {
 		t.Errorf("new file:\n%s\nwant:\n%s", out, want)
 	}
 	back, n, err := UninstallSettings(out, exe)
-	if err != nil || n != 3 || !IsEmptyObject(back) {
+	if err != nil || n != len(Entries) || !IsEmptyObject(back) {
 		t.Errorf("uninstall of a new file: %q, %d, %v; want {}", back, n, err)
 	}
 
@@ -294,7 +343,7 @@ func TestUninstallSettingsKeepsOthers(t *testing.T) {
 		t.Fatal("test setup: no PreToolUse group to add to")
 	}
 	back, n, err := UninstallSettings([]byte(mixed), exe)
-	if err != nil || n != 3 {
+	if err != nil || n != len(Entries) {
 		t.Fatalf("removed %d, %v", n, err)
 	}
 	want := `{

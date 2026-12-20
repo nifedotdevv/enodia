@@ -298,7 +298,8 @@ func TestHookAsksDaemon(t *testing.T) {
 		{"Write of a new file in a new folder", payload(t, "write-main-thread.json", a, ""), a, "notes/b.txt", nil},
 		{"NotebookEdit", payload(t, "notebookedit-main-thread.json", a, ""), a, "notes/n.ipynb", nil},
 		{"cwd and path through a symlink", payload(t, "edit-main-thread.json", link, ""), a, "notes/a.txt", nil},
-		{"subagent in the shared main checkout", payload(t, "edit-shared-folder-subagent.json", r.Dir, ""), "", "shared/one.txt", nil},
+		{"subagent in the shared main checkout", payload(t, "edit-shared-folder-subagent.json", r.Dir, ""),
+			"session:c56bd543-eec5-4d50-afbf-32da5486b6a9/a3ae9d3148873591e", "shared/one.txt", nil}, // in no agent's worktree: the subagent itself
 		{"worktree subagent nested in the checkout", payload(t, "edit-worktree-subagent.json", r.Dir, ""), nested, "shared.txt", nil},
 		{"SubagentStart, no file", payload(t, "subagent-start.json", r.Dir, nested), nested, "", []string{
 			`{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"Enodia: other agents are working in this repository.\n`,

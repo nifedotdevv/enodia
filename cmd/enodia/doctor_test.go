@@ -143,6 +143,6 @@ func TestDoctor(t *testing.T) {
 	i := strings.Index(data, `"SubagentStart"`)
 	writeFile(t, settings, strings.TrimRight(data[:i], " \n,")+"\n  }\n}\n")
 	code, out = doctor(a)
-	expect("incomplete", code, out, 1, "✗ the hooks in "+settings+" are incomplete or out of date (SubagentStart, 2 found)")
+	expect("incomplete", code, out, 1, "✗ the hooks in "+settings+" are incomplete or out of date (SubagentStart, PostToolUse, SubagentStop, SessionEnd, 2 found)")
 	_ = iout
 }

@@ -48,6 +48,9 @@ type store struct {
 	// What each listener has been told, which facts exist, and the
 	// counters; guarded by mu.
 	mem memory
+	sub subagents // agents known from hook events: sessions' main threads and subagents
+	// sweep wakes the mark sweeper (runMarkSweeper); nil when none runs.
+	sweep chan struct{}
 
 	hooks hookTimes // its own lock: recording never waits on a status
 }
@@ -77,7 +80,7 @@ type agentState struct {
 // status.
 func newStore(repo, base, version string, pid int, started time.Time) *store {
 	return &store{repo: repo, base: base, version: version, repoRoot: resolve(repo), pid: pid, started: started.Round(0),
-		agents: map[string]*agentState{}, claims: claims.NewTracker(), mem: newMemory()}
+		agents: map[string]*agentState{}, claims: claims.NewTracker(), mem: newMemory(), sub: newSubagents()}
 }
 
 // enforceMode returns enodia.enforce, once by default.
@@ -97,6 +100,7 @@ func (s *store) apply(r watcher.Result) {
 		a := s.agent(r.Agent)
 		a.changes, a.modified, a.seen, a.err = r.Changes, r.Modified, r.Time, ""
 		s.claims.Changed(claimAgent(r.Agent), changedPaths(r.Changes), r.Time)
+		s.kickSweep() // a snapshot follows every commit: look for committed marks
 	case watcher.ResultRemoved:
 		delete(s.agents, r.Agent.ID)
 		s.claims.Removed(r.Agent.ID, r.Time)
@@ -148,6 +152,9 @@ func (s *store) currentFacts() map[factKey]bool {
 		for _, f := range cf.Files {
 			cur[factKey{FactConflict, conflictAgents(cf), f.Path}] = true
 		}
+	}
+	for _, m := range s.sub.marks {
+		cur[factKey{m.kind, m.agent, m.file}] = true
 	}
 	return cur
 }
@@ -315,10 +322,7 @@ func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 // claimStatus shows a claim with its agent's current name, if the agent
 // is still here. The caller holds s.mu.
 func (s *store) claimStatus(c claims.Claim) ClaimStatus {
-	ref := AgentRef{ID: c.Agent.ID, Name: c.Agent.Name}
-	if a, ok := s.agents[c.Agent.ID]; ok {
-		ref.Name = a.agent.Name
-	}
+	ref := s.ref(c.Agent.ID, c.Agent.Name, false)
 	return ClaimStatus{File: c.Path, Agent: ref, Branch: c.Agent.Branch, Kind: c.Kind, Since: c.Since}
 }
 
@@ -488,8 +492,14 @@ func (s *store) status(now time.Time) Status {
 			t := a.seen
 			as.LastChange = &t
 		}
+		if r := s.ref(a.agent.ID, a.agent.Name, false); r.Session != "" {
+			h := s.sub.agents[hookID(r.Session, r.Subagent)]
+			as.Name, as.Session, as.Subagent, as.Type, as.Stopped = r.Name, r.Session, r.Subagent, r.Type, h.stopped
+			as.Description = h.desc
+		}
 		st.Agents = append(st.Agents, as)
 	}
+	s.hookStatus(&st)
 	sort.Slice(st.Agents, func(i, j int) bool {
 		if st.Agents[i].Name != st.Agents[j].Name {
 			return st.Agents[i].Name < st.Agents[j].Name
@@ -499,7 +509,7 @@ func (s *store) status(now time.Time) Status {
 	for _, o := range s.overlaps {
 		os := OverlapStatus{File: o.File, Agents: make([]AgentRef, len(o.Agents))}
 		for i, a := range o.Agents {
-			os.Agents[i] = AgentRef{ID: a.ID, Name: a.Name}
+			os.Agents[i] = s.ref(a.ID, a.Name, false)
 		}
 		st.Overlaps = append(st.Overlaps, os)
 	}
@@ -507,7 +517,7 @@ func (s *store) status(now time.Time) Status {
 		for _, f := range c.Files {
 			st.Conflicts = append(st.Conflicts, ConflictStatus{
 				Type: string(f.Type), File: f.Path,
-				A: AgentRef{ID: c.A.ID, Name: c.A.Name, Base: c.A.Base}, B: AgentRef{ID: c.B.ID, Name: c.B.Name, Base: c.B.Base},
+				A: s.ref(c.A.ID, c.A.Name, c.A.Base), B: s.ref(c.B.ID, c.B.Name, c.B.Base),
 			})
 		}
 	}

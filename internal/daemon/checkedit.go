@@ -1,7 +1,10 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"sort"
 	"time"
 
@@ -22,14 +25,25 @@ import (
 // there was nothing to decide about.
 func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *decisionLog) {
 	lk := listenerKey{req.SessionID, req.AgentID}
-	if req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact) {
+	// A Write of a file that does not exist creates it: other agents'
+	// recent new files in the folder are then worth knowing.
+	creating := false
+	if req.Event == EventPreToolUse && req.Tool == "Write" && req.Path != "" {
+		_, err := os.Lstat(req.Path)
+		creating = errors.Is(err, fs.ErrNotExist)
+	}
+	if req.SessionID != "" || (req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact)) {
 		s.mu.Lock()
-		s.mem.resetSession(req.SessionID)
+		if req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact) {
+			s.mem.resetSession(req.SessionID)
+		}
+		s.noteHookAgent(req.SessionID, req.AgentID, req.AgentType, req.Cwd, now)
+		s.sweepSubagents(now)
 		s.mu.Unlock()
 	}
 
 	s.mu.RLock()
-	ans, g := s.gather(req, lk, now)
+	ans, g := s.gather(req, lk, creating, now)
 	s.mu.RUnlock()
 	if !decidesOn(req.Event, req.Tool) {
 		return ans, nil
@@ -45,6 +59,19 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 
 	s.mu.Lock()
 	rec, due := s.settle(req, lk, &ans, g, stale, now)
+	if req.SessionID != "" && req.ToolUseID != "" && isEditTool(req.Tool) && ans.Decision != DecisionBlock {
+		// The edit goes ahead: its PostToolUse marks the file. A blocked
+		// edit has no PostToolUse, and leaves no mark.
+		if folder, _ := s.folderOf(req.Path); folder != "" {
+			if file, ok := within(folder, req.Path); ok && file != "" {
+				kind := FactChanging
+				if creating {
+					kind = FactCreated
+				}
+				s.sub.pending[pendKey(req.SessionID, req.ToolUseID)] = pendingEdit{folder: folder, file: file, kind: kind, at: now}
+			}
+		}
+	}
 	s.mu.Unlock()
 	if len(due) > 0 && s.refresh != nil {
 		s.refresh(due...)
@@ -62,10 +89,11 @@ type gathered struct {
 // rosterDraft is one other agent's untold facts for a roster, grouped by
 // file, newest first.
 type rosterDraft struct {
-	agent    AgentRef
-	worktree string
-	files    [][]*candidate
-	more     int
+	agent                 AgentRef
+	worktree              string
+	files                 [][]*candidate
+	more                  int
+	thisSession, inFolder bool // for an agent known from hooks
 }
 
 // conflictAgents names a conflict's pair in fact keys.
@@ -73,18 +101,33 @@ func conflictAgents(c merge.Conflict) string { return c.A.ID + "\x00" + c.B.ID }
 
 // gather answers from memory and lists the candidate facts with what
 // their re-check needs. The caller holds s.mu for reading.
-func (s *store) gather(req CheckEditRequest, lk listenerKey, now time.Time) (CheckEdit, gathered) {
+func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now time.Time) (CheckEdit, gathered) {
 	ans := CheckEdit{Ready: s.ready, Changes: []AgentChange{}, Conflicts: []ConflictStatus{}, Enforce: s.enforceMode()}
 	var g gathered
 	g.caller = s.callerOf(req.Cwd)
 	callerID, from := "", s.repoRoot
 	if g.caller != nil {
-		ans.Agent = &AgentRef{ID: g.caller.agent.ID, Name: g.caller.agent.Name}
+		r := s.ref(g.caller.agent.ID, g.caller.agent.Name, false)
+		ans.Agent = &r
 		callerID, from = g.caller.agent.ID, g.caller.root
+	}
+	if g.caller == nil && req.SessionID != "" {
+		if h := s.sub.agents[hookID(req.SessionID, req.AgentID)]; h != nil {
+			r := h.ref()
+			ans.Agent = &r // in no agent's worktree (the main checkout on the base branch): the session's agent
+		}
 	}
 	l := s.mem.listeners[lk] // nil for a new listener; nothing is created here
 	if req.Event == EventSessionStart || req.Event == EventSubagentStart {
-		g.roster = s.rosterDrafts(callerID, from, l, now)
+		g.roster = append(s.siblingRoster(req.SessionID, req.AgentID, req.Cwd, l, now), s.rosterDrafts(callerID, from, l, now)...)
+		if len(g.roster) > rosterAgents {
+			g.roster = g.roster[:rosterAgents]
+		}
+		for i := range g.roster {
+			if r := g.roster[i].agent; r.Session != "" {
+				g.roster[i].thisSession = r.Session == req.SessionID
+			}
+		}
 		return ans, g
 	}
 
@@ -123,15 +166,21 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, now time.Time) (Che
 		for _, c := range a.changes {
 			if c.Path == file || c.OldPath == file {
 				ans.Changes = append(ans.Changes, AgentChange{
-					Agent: AgentRef{ID: a.agent.ID, Name: a.agent.Name},
+					Agent: s.ref(a.agent.ID, a.agent.Name, false),
 					Kind:  c.Kind.String(), Path: c.Path, OldPath: c.OldPath,
 				})
 				if a.agent.ID != callerID && untold(factKey{changeKind(c, file), a.agent.ID, file}) {
-					g.cands = append(g.cands, changeCandidate(a, c, file, from))
+					cand := changeCandidate(a, c, file, from)
+					cand.fact.Agent = s.ref(a.agent.ID, a.agent.Name, false)
+					g.cands = append(g.cands, cand)
 				}
 			}
 		}
 	}
+	// Agents sharing a folder: what the hooks saw them edit there.
+	sib, cands := s.siblingCandidates(req, file, creating, untold, now)
+	ans.Changes = append(ans.Changes, sib...)
+	g.cands = append(g.cands, cands...)
 	sort.Slice(ans.Changes, func(i, j int) bool {
 		a, b := ans.Changes[i].Agent, ans.Changes[j].Agent
 		if a.Name != b.Name {
@@ -146,7 +195,7 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, now time.Time) (Che
 			}
 			ans.Conflicts = append(ans.Conflicts, ConflictStatus{
 				Type: string(f.Type), File: f.Path,
-				A: AgentRef{ID: c.A.ID, Name: c.A.Name, Base: c.A.Base}, B: AgentRef{ID: c.B.ID, Name: c.B.Name, Base: c.B.Base},
+				A: s.ref(c.A.ID, c.A.Name, c.A.Base), B: s.ref(c.B.ID, c.B.Name, c.B.Base),
 			})
 			if decides && g.caller != nil && (c.A.ID == callerID || c.B.ID == callerID) {
 				k := factKey{FactConflict, conflictAgents(c), f.Path}
@@ -161,6 +210,9 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, now time.Time) (Che
 
 	for _, c := range g.cands {
 		c.check = true
+		if c.fact.Agent.Session != "" {
+			c.fact.ThisSession = c.fact.Agent.Session == req.SessionID
+		}
 	}
 	sortCandidates(g.cands)
 	return ans, g
@@ -226,7 +278,7 @@ func (s *store) conflictCandidate(caller *agentState, c merge.Conflict, f merge.
 		head: myHead, file: f.Path, entry: mine}}}
 	refresh := []string{caller.agent.ID}
 	otherRoot := ""
-	fact := Fact{Kind: FactConflict, File: f.Path, Agent: AgentRef{ID: other.ID, Name: other.Name, Base: other.Base},
+	fact := Fact{Kind: FactConflict, File: f.Path, Agent: s.ref(other.ID, other.Name, other.Base),
 		Conflict: string(f.Type)}
 	switch oa, ok := s.agents[other.ID]; {
 	case other.Base:
@@ -290,7 +342,7 @@ func (s *store) rosterDrafts(callerID, from string, l *listener, now time.Time) 
 			}
 			return files[i] < files[j]
 		})
-		d := rosterDraft{agent: AgentRef{ID: id, Name: a.agent.Name}, worktree: relWorktree(from, a.root)}
+		d := rosterDraft{agent: s.ref(id, a.agent.Name, false), worktree: relWorktree(from, a.root)}
 		if len(files) > rosterFiles {
 			d.more = len(files) - rosterFiles
 			files = files[:rosterFiles]
@@ -331,7 +383,7 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 	if req.Event == EventSessionStart || req.Event == EventSubagentStart {
 		files := 0
 		for _, d := range g.roster {
-			e := RosterEntry{Agent: d.agent, Worktree: d.worktree, Files: []Fact{}, More: d.more}
+			e := RosterEntry{Agent: d.agent, Worktree: d.worktree, Files: []Fact{}, More: d.more, ThisSession: d.thisSession, InFolder: d.inFolder}
 			for _, file := range d.files {
 				for _, c := range file {
 					if !c.checked || s.mem.told(l, c.key, now) {
@@ -400,6 +452,16 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 		s.mem.count(agentID, func(c *Counters) { c.Warnings++ })
 	case DecisionBlock:
 		s.mem.count(agentID, func(c *Counters) { c.Blocks++ })
+	}
+	if req.SessionID != "" {
+		s.mem.countAlso(hookID(req.SessionID, req.AgentID), func(c *Counters) {
+			switch decision {
+			case DecisionWarn:
+				c.Warnings++
+			case DecisionBlock:
+				c.Blocks++
+			}
+		})
 	}
 	ans.Decision, rec.decision = decision, decision
 	due := s.mem.dueRefresh(stale, now)

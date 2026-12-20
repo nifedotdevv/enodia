@@ -1,0 +1,9 @@
+{
+  "session_id": "f1b52393-df2c-4c88-a0c4-f134ae46cade",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/f1b52393-df2c-4c88-a0c4-f134ae46cade.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "prompt_id": "6222f2b1-3090-42fb-89f2-e5e87a23ef81",
+  "agent_id": "af9cd429d4e31b938",
+  "agent_type": "general-purpose",
+  "hook_event_name": "SubagentStart"
+}

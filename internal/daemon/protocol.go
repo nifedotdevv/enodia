@@ -27,6 +27,10 @@ const (
 	// TypeCheckEdit asks, for a hook, which agent is calling and what is
 	// known about the file it is about to read or edit.
 	TypeCheckEdit = "check_edit"
+	// TypeAgentEvent tells the daemon, for a hook, what an agent did: a
+	// confirmed edit, a subagent's launch or stop, the session's end. It
+	// answers only ok.
+	TypeAgentEvent = "agent_event"
 	// TypeClaim claims files for the agent whose worktree holds the
 	// caller's folder, or releases them.
 	TypeClaim = "claim"
@@ -38,21 +42,23 @@ type Request struct {
 	ID   string `json:"id,omitempty"` // echoed in the response
 	Type string `json:"type"`
 
-	CheckEdit *CheckEditRequest `json:"check_edit,omitempty"`
-	Claim     *ClaimRequest     `json:"claim,omitempty"`
+	CheckEdit  *CheckEditRequest  `json:"check_edit,omitempty"`
+	Claim      *ClaimRequest      `json:"claim,omitempty"`
+	AgentEvent *AgentEventRequest `json:"agent_event,omitempty"`
 }
 
 // Response is one line from the daemon.
 type Response struct {
-	V         int        `json:"v"`
-	ID        string     `json:"id,omitempty"`
-	Type      string     `json:"type"`
-	OK        bool       `json:"ok"`
-	Error     *Error     `json:"error,omitempty"`
-	Ping      *Ping      `json:"ping,omitempty"`
-	Status    *Status    `json:"status,omitempty"`
-	CheckEdit *CheckEdit `json:"check_edit,omitempty"`
-	Claim     *Claim     `json:"claim,omitempty"`
+	V          int         `json:"v"`
+	ID         string      `json:"id,omitempty"`
+	Type       string      `json:"type"`
+	OK         bool        `json:"ok"`
+	Error      *Error      `json:"error,omitempty"`
+	Ping       *Ping       `json:"ping,omitempty"`
+	Status     *Status     `json:"status,omitempty"`
+	CheckEdit  *CheckEdit  `json:"check_edit,omitempty"`
+	Claim      *Claim      `json:"claim,omitempty"`
+	AgentEvent *AgentEvent `json:"agent_event,omitempty"`
 }
 
 // Error codes.
@@ -104,6 +110,38 @@ const (
 	EventSessionStart  = "SessionStart"  // a roster of other agents' files; clear and compact also reset what the session was told
 	EventSubagentStart = "SubagentStart" // a roster for the new subagent
 )
+
+// Hook events sent as agent_event: they decide nothing.
+const (
+	EventPostToolUse  = "PostToolUse"  // an edit ran (Edit, Write, NotebookEdit), or a subagent was launched (Agent)
+	EventSubagentStop = "SubagentStop" // a subagent finished; its marks stay
+	EventSessionEnd   = "SessionEnd"   // the session ended: its agents and marks go
+)
+
+// AgentEventRequest is what an agent did, from a hook.
+type AgentEventRequest struct {
+	Harness   string `json:"harness"`
+	Event     string `json:"event"` // EventPostToolUse, EventSubagentStop or EventSessionEnd
+	Tool      string `json:"tool,omitempty"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	SessionID string `json:"session_id"`
+	AgentID   string `json:"agent_id,omitempty"` // empty in the main thread
+	AgentType string `json:"agent_type,omitempty"`
+	Cwd       string `json:"cwd"`
+	Path      string `json:"path,omitempty"` // the file an edit tool changed
+	// PostToolUse on Agent: the subagent it launched, its type, and the
+	// launch description. The description is free text: it is shown in
+	// enodia status and never in another agent's context.
+	Subagent     string `json:"subagent,omitempty"`
+	SubagentType string `json:"subagent_type,omitempty"`
+	Description  string `json:"description,omitempty"`
+}
+
+// AgentEvent is the answer to an agent_event: whether the daemon took
+// anything from it.
+type AgentEvent struct {
+	Noted bool `json:"noted"`
+}
 
 // SessionStart sources that start the session's context over, so it has
 // lost every warning: the daemon forgets what it told the session.
@@ -177,15 +215,22 @@ type Fact struct {
 	// conflict, which was re-checked just now.
 	At   *time.Time `json:"at,omitempty"`
 	Told bool       `json:"told,omitempty"` // told before; only in a strict block
+	// For an agent known from hooks (a session's main thread or a
+	// subagent): whether it belongs to the listener's session, and works
+	// in the listener's folder.
+	ThisSession bool `json:"this_session,omitempty"`
+	InFolder    bool `json:"in_folder,omitempty"`
 }
 
 // RosterEntry is one other agent's files, for a session or subagent that
 // is starting.
 type RosterEntry struct {
-	Agent    AgentRef `json:"agent"`
-	Worktree string   `json:"worktree,omitempty"` // relative to the caller's worktree (or the main checkout)
-	Files    []Fact   `json:"files"`              // newest first, at most rosterFiles
-	More     int      `json:"more,omitempty"`     // files left out
+	Agent       AgentRef `json:"agent"`
+	Worktree    string   `json:"worktree,omitempty"`     // relative to the caller's worktree (or the main checkout)
+	Files       []Fact   `json:"files"`                  // newest first, at most rosterFiles
+	More        int      `json:"more,omitempty"`         // files left out
+	ThisSession bool     `json:"this_session,omitempty"` // as in Fact
+	InFolder    bool     `json:"in_folder,omitempty"`
 }
 
 // ClaimRequest claims files for the agent whose worktree holds Cwd (the
@@ -262,9 +307,15 @@ type Status struct {
 
 // AgentRef names an agent.
 type AgentRef struct {
-	ID   string `json:"id"` // worktree path; for the base branch, "base:" and its name
+	ID   string `json:"id"` // worktree path; for the base branch, "base:" and its name; for an agent known from hooks, "session:<session>/<agent>"
 	Name string `json:"name"`
 	Base bool   `json:"base,omitempty"` // the base branch, not an agent
+	// A Claude Code session's main thread or subagent (also a worktree
+	// subagent's worktree): its session, its agent_id ("" for the main
+	// thread) and its agent_type.
+	Session  string `json:"session,omitempty"`
+	Subagent string `json:"subagent,omitempty"`
+	Type     string `json:"type,omitempty"`
 }
 
 // AgentStatus is one agent's current work.
@@ -281,7 +332,22 @@ type AgentStatus struct {
 	// those files are gone; absent when there are no changes.
 	LastChange *time.Time `json:"last_change,omitempty"`
 	Error      string     `json:"error,omitempty"` // the last snapshot failure, until the next success
-	Counters   Counters   `json:"counters"`        // what hooks called from this agent's worktree were told
+	Counters   Counters   `json:"counters"`        // what hooks called from this agent's worktree (or by this subagent) were told
+
+	// A Claude Code session's main thread or subagent, known from hooks
+	// (its changes are the edits it made), or a worktree subagent's
+	// worktree (its changes come from snapshots).
+	Session     string `json:"session,omitempty"`
+	Subagent    string `json:"subagent,omitempty"`    // agent_id; empty for the main thread
+	Type        string `json:"type,omitempty"`        // agent_type
+	Description string `json:"description,omitempty"` // launch description: free text, capped, status only
+	Folder      string `json:"folder,omitempty"`      // the worktree it works in; for agents known from hooks
+	Stopped     bool   `json:"stopped,omitempty"`     // SubagentStop seen; its changes stay until the session ends or they are committed
+	// For a worktree agent that sessions work in: how many of its changed
+	// files no hook-known agent edited (Bash, another tool, or by hand),
+	// reported as made by "a subagent of session X".
+	Sessions     []string `json:"sessions,omitempty"`
+	Unattributed int      `json:"unattributed,omitempty"`
 }
 
 // Counters count what hooks told agents, since the daemon started.

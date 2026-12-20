@@ -187,3 +187,39 @@ func TestOutput(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionAgentText: a session's subagents and main thread are named
+// as such, of this session or of another, in this folder or another
+// worktree.
+func TestSessionAgentText(t *testing.T) {
+	sub := daemon.AgentRef{ID: "session:f1b52393-df2c/a00f06ba2da9374a6", Name: "general-purpose #74a6",
+		Session: "f1b52393-df2c", Subagent: "a00f06ba2da9374a6", Type: "general-purpose"}
+	mainThread := daemon.AgentRef{ID: "session:9d2e41aa-77c0/main", Name: "main thread", Session: "9d2e41aa-77c0"}
+	tests := []struct {
+		name string
+		fact daemon.Fact
+		want string
+	}{
+		{"sibling in this folder", daemon.Fact{Kind: daemon.FactChanging, File: "notes.txt", Agent: sub, Change: "M", At: at(20 * time.Second),
+			ThisSession: true, InFolder: true},
+			`Enodia: subagent "general-purpose #74a6" of this session in this folder is also changing notes.txt; last change 20 s ago.`},
+		{"created by a sibling", daemon.Fact{Kind: daemon.FactCreated, File: "src/button.js", Agent: sub, Change: "A", At: at(time.Minute),
+			ThisSession: true, InFolder: true},
+			`Enodia: subagent "general-purpose #74a6" of this session in this folder created src/button.js; last change 1 min ago.`},
+		{"another session's main thread, another worktree", daemon.Fact{Kind: daemon.FactChanging, File: "a.go", Agent: mainThread,
+			Change: "M", At: at(time.Minute), Worktree: "../b"},
+			`Enodia: the main thread of session 9d2e41aa (worktree ../b) is also changing a.go; last change 1 min ago.`},
+	}
+	for _, tt := range tests {
+		if got := WarningText([]daemon.Fact{tt.fact}, now); got != tt.want {
+			t.Errorf("%s:\n got  %q\n want %q", tt.name, got, tt.want)
+		}
+	}
+	roster := []daemon.RosterEntry{{Agent: sub, ThisSession: true, InFolder: true, Files: []daemon.Fact{
+		{Kind: daemon.FactCreated, File: "src/button.js", Change: "A", At: at(time.Minute)}}}}
+	want := "Enodia: other agents are working in this repository.\n" +
+		`Enodia: subagent "general-purpose #74a6" of this session in this folder is working on src/button.js (created 1 min ago).`
+	if got := RosterText(roster, now); got != want {
+		t.Errorf("roster:\n got  %q\n want %q", got, want)
+	}
+}

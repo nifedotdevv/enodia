@@ -66,6 +66,49 @@ func TestParseClaudeCode(t *testing.T) {
 	}
 }
 
+// TestParseClaudeCodeEvent: the payloads of a session whose two subagents
+// worked in one folder (recorded with Claude Code 2.1.353) become
+// agent_event requests; the launch's prompt, the subagent's last message
+// and the file contents are never kept.
+func TestParseClaudeCodeEvent(t *testing.T) {
+	const repo, session = "/home/user/enodia-spike/repo", "f1b52393-df2c-4c88-a0c4-f134ae46cade"
+	const a1 = "a00f06ba2da9374a6"
+	tests := []struct {
+		fixture string
+		want    daemon.AgentEventRequest
+	}{
+		{"post-write-shared-subagent-1.json", daemon.AgentEventRequest{Harness: "claude-code", Event: "PostToolUse", Tool: "Write",
+			ToolUseID: "toolu_01MYi58UZ9cC2wgkJH4ncDtA", SessionID: session, AgentID: a1, AgentType: "general-purpose",
+			Cwd: repo, Path: repo + "/src/button.js"}},
+		{"post-edit-shared-subagent-1.json", daemon.AgentEventRequest{Harness: "claude-code", Event: "PostToolUse", Tool: "Edit",
+			ToolUseID: "toolu_01DEXBhqvXBkgyTku4UnCZfA", SessionID: session, AgentID: a1, AgentType: "general-purpose",
+			Cwd: repo, Path: repo + "/notes.txt"}},
+		{"post-agent-shared-1.json", daemon.AgentEventRequest{Harness: "claude-code", Event: "PostToolUse", Tool: "Agent",
+			ToolUseID: "toolu_018LcHJwBZQv6YiRx1wcCbLj", SessionID: session, Cwd: repo,
+			Subagent: a1, SubagentType: "general-purpose", Description: "Create button.js and edit notes"}},
+		{"subagent-stop-shared-1.json", daemon.AgentEventRequest{Harness: "claude-code", Event: "SubagentStop",
+			SessionID: session, AgentID: a1, AgentType: "general-purpose", Cwd: repo}},
+		{"session-end.json", daemon.AgentEventRequest{Harness: "claude-code", Event: "SessionEnd", SessionID: session, Cwd: repo}},
+	}
+	for _, tt := range tests {
+		data, err := os.ReadFile(filepath.Join("testdata", "claude-code", tt.fixture))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !isAgentEvent(tt.want.Event) {
+			t.Errorf("%s: %s is not sent as an agent_event", tt.fixture, tt.want.Event)
+		}
+		got, err := ParseClaudeCodeEvent(data)
+		if err != nil {
+			t.Errorf("%s: %v", tt.fixture, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("%s:\n got  %+v\n want %+v", tt.fixture, got, tt.want)
+		}
+	}
+}
+
 func TestParseClaudeCodeMalformed(t *testing.T) {
 	for _, in := range []string{
 		"", "not json", "[]", `{"cwd": 5}`, `{"tool_input": "x"}`, `{"tool_input": {"file_path": ["a"]}}`, `{"cwd": "/r"`,

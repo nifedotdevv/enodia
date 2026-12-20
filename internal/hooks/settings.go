@@ -38,6 +38,9 @@ var Entries = []Entry{
 	{"PreToolUse", "Read|Edit|Write|NotebookEdit"},
 	{"SessionStart", ""},
 	{"SubagentStart", ""},
+	{"PostToolUse", "Agent|Edit|Write|NotebookEdit"}, // a launch, or an edit that ran: agent_event
+	{"SubagentStop", ""},
+	{"SessionEnd", ""},
 }
 
 // Installed is one of Enodia's hooks found in a settings file.
