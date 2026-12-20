@@ -542,3 +542,57 @@ func kindsAndPaths(changes []FileChange) []FileChange {
 	}
 	return out
 }
+
+// TestSnapshotLeavesOutClaudeCodeFiles: in a main checkout that is itself
+// an agent, a Claude Code subagent worktree nested under .claude/worktrees/
+// and the sandbox's placeholders (empty, read-only, untracked) never reach
+// the snapshot's tree or changes. Real files stay: an empty file that can
+// be written, a read-only file with content, and an empty read-only file
+// that is tracked.
+func TestSnapshotLeavesOutClaudeCodeFiles(t *testing.T) {
+	r := gittest.NewRepo(t)
+	r.Write(r.Dir, "main.go", "package main\n")
+	r.Write(r.Dir, "tracked-empty", "")
+	r.Commit(r.Dir, "base")
+	r.Run(r.Dir, "checkout", "-q", "-b", "work") // the main checkout is an agent
+	os.Chmod(filepath.Join(r.Dir, "tracked-empty"), 0o444)
+	r.Run(r.Dir, "worktree", "add", "-q", "-b", "worktree-agent-a1b2", filepath.Join(r.Dir, ".claude", "worktrees", "agent-a1b2"), "main")
+	r.Write(r.Dir, ".claude/worktrees/agent-a1b2/sub.go", "package sub\n")
+	for _, p := range []string{".bashrc", ".gitmodules", ".mcp.json", ".claude/settings.local.json", ".claude/agents", ".vscode"} {
+		r.Write(r.Dir, p, "")
+		os.Chmod(filepath.Join(r.Dir, p), 0o444)
+	}
+	r.Write(r.Dir, "empty-new", "")
+	r.Write(r.Dir, "readonly-new", "content\n")
+	os.Chmod(filepath.Join(r.Dir, "readonly-new"), 0o444)
+	r.Write(r.Dir, "main.go", "package main // changed\n")
+
+	s, err := TakeSnapshot(context.Background(), r.Git(), Agent{Name: "work", Worktree: Worktree{Path: r.Dir, Branch: "refs/heads/work"}}, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range s.Changes {
+		got = append(got, c.Kind.String()+" "+c.Path)
+	}
+	if got, want := strings.Join(got, ", "), "A empty-new, M main.go, A readonly-new"; got != want {
+		t.Errorf("changes = %s, want %s", got, want)
+	}
+	files := r.Run(r.Dir, "ls-tree", "-r", "--name-only", s.Tree)
+	for _, gone := range []string{".claude", ".bashrc", ".mcp.json"} {
+		if strings.Contains(files, gone) {
+			t.Errorf("the tree holds %s:\n%s", gone, files)
+		}
+	}
+	if !strings.Contains(files, "tracked-empty") {
+		t.Errorf("the tracked empty file left the tree:\n%s", files)
+	}
+	// The placeholders gone (the sandboxed command ended), nothing changes.
+	for _, p := range []string{".bashrc", ".gitmodules", ".mcp.json", ".claude/settings.local.json", ".claude/agents", ".vscode"} {
+		os.Remove(filepath.Join(r.Dir, p))
+	}
+	s2, err := TakeSnapshot(context.Background(), r.Git(), Agent{Name: "work", Worktree: Worktree{Path: r.Dir, Branch: "refs/heads/work"}}, "main")
+	if err != nil || s2.Tree != s.Tree {
+		t.Errorf("after the placeholders went: tree %s, was %s (%v)", s2.Tree, s.Tree, err)
+	}
+}

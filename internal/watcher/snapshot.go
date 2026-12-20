@@ -121,20 +121,93 @@ func TakeSnapshot(ctx context.Context, g *gitx.Git, a Agent, base string) (Snaps
 	}
 	s.MergeBase = strings.TrimSpace(string(out))
 
-	if s.Tree, err = SnapshotTree(ctx, g, dir); err != nil {
+	if s.Tree, s.Changes, err = treeAndChanges(ctx, g, dir, s.MergeBase, nil); err != nil {
 		return Snapshot{}, err
 	}
-
-	out, err = g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout}, "diff", "--raw", "-z", "-M", "--no-abbrev",
-		"--no-ext-diff", "--no-relative", s.MergeBase, s.Tree)
-	if err != nil {
+	// Claude Code's sandbox puts empty read-only placeholder files where
+	// protected paths do not exist, for as long as a sandboxed command
+	// runs. They are no one's work: written again without them. This
+	// costs nothing unless an added file is empty.
+	if ph, err := placeholders(ctx, g, dir, s.Changes); err != nil {
 		return Snapshot{}, err
-	}
-	if s.Changes, err = ParseRaw(out); err != nil {
-		return Snapshot{}, err
+	} else if len(ph) > 0 {
+		if s.Tree, s.Changes, err = treeAndChanges(ctx, g, dir, s.MergeBase, ph); err != nil {
+			return Snapshot{}, err
+		}
 	}
 	s.Modified = stampModTimes(dir, s.Changes)
 	return s, nil
+}
+
+// treeAndChanges writes dir's working state, leaving out the paths in
+// exclude, and lists its changes from mergeBase.
+func treeAndChanges(ctx context.Context, g *gitx.Git, dir, mergeBase string, exclude []string) (string, []FileChange, error) {
+	tree, err := SnapshotTree(ctx, g, dir, exclude...)
+	if err != nil {
+		return "", nil, err
+	}
+	out, err := g.RunWith(ctx, dir, gitx.Opts{Timeout: SnapshotTimeout}, "diff", "--raw", "-z", "-M", "--no-abbrev",
+		"--no-ext-diff", "--no-relative", mergeBase, tree)
+	if err != nil {
+		return "", nil, err
+	}
+	changes, err := ParseRaw(out)
+	return tree, changes, err
+}
+
+// Empty blob IDs, SHA-1 and SHA-256.
+const (
+	emptyBlobSHA1   = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+	emptyBlobSHA256 = "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"
+)
+
+// placeholders returns the added files that are Claude Code sandbox
+// placeholders: empty regular files with no write permission that are
+// not in the real index (untracked). Bubblewrap makes them on the real
+// disk to mount /dev/null over protected paths that do not exist (the
+// hooks spike saw 22, from .bashrc to .claude/settings.local.json). A
+// real file that is empty, untracked and read-only at once is hidden too;
+// none with content is.
+func placeholders(ctx context.Context, g *gitx.Git, dir string, changes []FileChange) ([]string, error) {
+	var cand []string
+	for _, c := range changes {
+		if c.Kind != Added || (c.NewBlob != emptyBlobSHA1 && c.NewBlob != emptyBlobSHA256) {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(c.Path)))
+		if err == nil && info.Mode().IsRegular() && info.Size() == 0 && info.Mode().Perm()&0o222 == 0 {
+			cand = append(cand, c.Path)
+		}
+	}
+	if len(cand) == 0 {
+		return nil, nil
+	}
+	// Tracked files are someone's on purpose, even empty and read-only.
+	out, err := g.Run(ctx, dir, append([]string{"ls-files", "-z", "--full-name", "--"}, literal(cand)...)...)
+	if err != nil {
+		return nil, err
+	}
+	tracked := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		tracked[p] = true
+	}
+	var ph []string
+	for _, p := range cand {
+		if !tracked[p] {
+			ph = append(ph, p)
+		}
+	}
+	return ph, nil
+}
+
+// literal turns paths into pathspecs that match only themselves, from the
+// top of the worktree.
+func literal(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = ":(top,literal)" + p
+	}
+	return out
 }
 
 // stampModTimes sets each changed file's modification time, for the files
@@ -158,6 +231,10 @@ func stampModTimes(dir string, changes []FileChange) time.Time {
 	return newest
 }
 
+// ClaudeWorktrees is where Claude Code puts subagents' worktrees
+// (isolation: worktree), inside the session's checkout.
+const ClaudeWorktrees = ".claude/worktrees"
+
 // SnapshotTimeout bounds each git call while snapshotting: `add -A` reads
 // every changed file, which can take a while in a large worktree.
 const SnapshotTimeout = 30 * time.Second
@@ -173,7 +250,11 @@ const SnapshotTimeout = 30 * time.Second
 // these calls so git never writes shared index files into the repository.
 // The only lasting effect is new blob and tree objects, which git gc clears
 // if nothing refers to them. The temp index is always deleted.
-func SnapshotTree(ctx context.Context, g *gitx.Git, dir string) (string, error) {
+//
+// Claude Code's own worktrees under .claude/worktrees/ are always left
+// out: git would record each as an added gitlink, a change no agent made
+// (hooks spike, section 4). So are the paths in exclude.
+func SnapshotTree(ctx context.Context, g *gitx.Git, dir string, exclude ...string) (string, error) {
 	realIndex, err := revParse(ctx, g, dir, "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return "", err
@@ -200,7 +281,11 @@ func SnapshotTree(ctx context.Context, g *gitx.Git, dir string) (string, error) 
 			return "", err
 		}
 	}
-	if _, err := g.RunWith(ctx, dir, opts, "add", "-A"); err != nil {
+	add := []string{"add", "-A", "--", ":(top)", ":(top,exclude)" + ClaudeWorktrees}
+	for _, p := range exclude {
+		add = append(add, ":(top,exclude,literal)"+p)
+	}
+	if _, err := g.RunWith(ctx, dir, opts, add...); err != nil {
 		return "", err
 	}
 	out, err := g.RunWith(ctx, dir, opts, "write-tree")
