@@ -267,6 +267,11 @@ const (
 	FactChanging = "changing" // another agent is changing (or has deleted, or renamed) the file
 	FactCreated  = "created"  // another agent has created the file
 	FactClaimed  = "claimed"  // another agent holds the file's claim
+	// FactUnread: a Write would replace the file, which another agent
+	// sharing the caller's folder changed (or created) since the caller
+	// last read it, or which the caller never read. Only with a Write; it
+	// blocks it once (every time in strict, never in off).
+	FactUnread = "unread"
 )
 
 // Fact is one thing another agent, or the base branch, is doing to a
@@ -287,6 +292,8 @@ type Fact struct {
 	// conflict, which was re-checked just now.
 	At   *time.Time `json:"at,omitempty"`
 	Told bool       `json:"told,omitempty"` // told before; only in a strict block
+	// NeverRead: for unread, the caller has not read the file at all.
+	NeverRead bool `json:"never_read,omitempty"`
 	// For an agent known from hooks (a session's main thread or a
 	// subagent): whether it belongs to the listener's session, and works
 	// in the listener's folder.

@@ -24,6 +24,11 @@ func TestDecide(t *testing.T) {
 	claimed := func(told bool) item {
 		return item{fact: Fact{Kind: FactClaimed, File: "f"}, key: factKey{FactClaimed, "b", "f"}, told: told}
 	}
+	// Gathered only for a Write, and never in off (so the off column is
+	// what decide would do if one came anyway: warn).
+	unread := func(told bool) item {
+		return item{fact: Fact{Kind: FactUnread, File: "f"}, key: factKey{FactUnread, "b", "f\x00t"}, told: told}
+	}
 	type want struct{ off, once, strict string } // decision and how many facts are said, e.g. "block/2"
 	rows := []struct {
 		name  string
@@ -45,6 +50,10 @@ func TestDecide(t *testing.T) {
 			want{"warn/2", "warn/2", "warn/2"}},
 		{"edit, only told facts", []string{"Edit"}, []item{changing(true), claimed(true)}, want{"/0", "/0", "/0"}},
 		{"edit, no facts", []string{"Edit"}, nil, want{"/0", "/0", "/0"}},
+		{"write over a sibling's unread change", []string{"Write"}, []item{unread(false), changing(false)},
+			want{"warn/2", "block/2", "block/2"}},
+		{"write, unread already told (the retry)", []string{"Write"}, []item{unread(true), changing(true)},
+			want{"/0", "/0", "block/1"}},
 		{"other tools never decide", []string{"Bash", "Grep", ""}, []item{conflict(false)}, want{"/0", "/0", "/0"}},
 	}
 	for _, row := range rows {
@@ -54,8 +63,8 @@ func TestDecide(t *testing.T) {
 				if got := fmt.Sprintf("%s/%d", d, len(say)); got != w {
 					t.Errorf("%s, %s, enforce %s: %s, want %s", row.name, tool, mode, got, w)
 				}
-				if d == DecisionBlock && say[0].fact.Kind != FactConflict {
-					t.Errorf("%s, %s, enforce %s: a block that does not lead with its conflict: %+v", row.name, tool, mode, say)
+				if d == DecisionBlock && !blocks(say[0].fact.Kind) {
+					t.Errorf("%s, %s, enforce %s: a block that does not lead with what blocks it: %+v", row.name, tool, mode, say)
 				}
 			}
 		}

@@ -229,15 +229,21 @@ type item struct {
 	from, root string // to show the other agent's worktree, if it has one (see candidate)
 }
 
+// blocks reports whether a fact of this kind can block an edit: a
+// confirmed conflict, or a Write over a sibling's unread change.
+func blocks(kind string) bool { return kind == FactConflict || kind == FactUnread }
+
 // decide applies the decision table to one PreToolUse call on a file,
 // given the facts about the file that survived the re-check (only
 // confirmed conflicts among them). It returns what to do and the facts to
 // say:
 //
 //   - a Read with untold facts warns;
-//   - an edit with an untold conflict blocks, unless enforce is off (then
-//     it warns, and the warning lands after the edit);
-//   - in strict, an edit with a conflict already told blocks again;
+//   - an edit with an untold conflict, or a Write with an untold unread
+//     fact, blocks, unless enforce is off (then it warns, and the warning
+//     lands after the edit; unread facts are not gathered in off);
+//   - in strict, an edit with a conflict or unread fact already told
+//     blocks again;
 //   - any other untold facts warn;
 //   - otherwise nothing.
 //
@@ -253,8 +259,8 @@ func decide(tool, enforce string, items []item) (string, []item) {
 		switch {
 		case !it.told:
 			untold = append(untold, it)
-			conflict = conflict || it.fact.Kind == FactConflict
-		case it.fact.Kind == FactConflict:
+			conflict = conflict || blocks(it.fact.Kind)
+		case blocks(it.fact.Kind):
 			toldConflicts = append(toldConflicts, it)
 		}
 	}
@@ -272,7 +278,7 @@ func decide(tool, enforce string, items []item) (string, []item) {
 // kindRank orders facts in what a hook says: conflicts first.
 func kindRank(kind string) int {
 	switch kind {
-	case FactConflict:
+	case FactConflict, FactUnread:
 		return 0
 	case FactCreated:
 		return 1

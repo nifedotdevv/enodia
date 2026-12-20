@@ -54,7 +54,7 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 	}
 
 	s.mu.RLock()
-	ans, g := s.gather(req, lk, creating, now)
+	ans, g := s.gather(req, lk, creating, cur, now)
 	s.mu.RUnlock()
 	if !decidesOn(req.Event, req.Tool) {
 		return ans, nil
@@ -112,7 +112,7 @@ func conflictAgents(c merge.Conflict) string { return c.A.ID + "\x00" + c.B.ID }
 
 // gather answers from memory and lists the candidate facts with what
 // their re-check needs. The caller holds s.mu for reading.
-func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now time.Time) (CheckEdit, gathered) {
+func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur *fileVersion, now time.Time) (CheckEdit, gathered) {
 	ans := CheckEdit{Ready: s.ready, Changes: []AgentChange{}, Conflicts: []ConflictStatus{}, Enforce: s.enforceMode()}
 	var g gathered
 	g.caller = s.callerOf(req.Cwd)
@@ -192,6 +192,15 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now 
 	sib, cands := s.siblingCandidates(req, file, creating, untold, now)
 	ans.Changes = append(ans.Changes, sib...)
 	g.cands = append(g.cands, cands...)
+	// A Write over a sibling's change the writer hasn't read.
+	if decides && req.Tool == "Write" && !creating && cur != nil && s.enforceMode() != watcher.EnforceOff {
+		if c := s.unreadCandidate(req, file, *cur); c != nil {
+			if told := s.mem.told(l, c.key, now); !told || strictEdit {
+				c.told = told
+				g.cands = append(g.cands, c)
+			}
+		}
+	}
 	sort.Slice(ans.Changes, func(i, j int) bool {
 		a, b := ans.Changes[i].Agent, ans.Changes[j].Agent
 		if a.Name != b.Name {
