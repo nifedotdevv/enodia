@@ -40,4 +40,14 @@ func TestSetup(t *testing.T) {
 	if err := Setup(dir, env); err == nil {
 		t.Error("a second setup into the same folder was not refused")
 	}
+	// The untouched sample fails every check that needs work.
+	var res, errOut strings.Builder
+	if code := run([]string{"check", dir}, &res, &errOut); code != 1 || !strings.Contains(res.String(), "src/sections/hero.js does not exist") ||
+		!strings.Contains(res.String(), "no file defines the Button component") || !strings.Contains(res.String(), "token --lantern-ink is missing") {
+		t.Errorf("gate check on the sample: exit %d\n%s%s", code, res.String(), errOut.String())
+	}
+	res.Reset()
+	if code := run([]string{"check", "testdata/solution"}, &res, &errOut); code != 0 || !strings.HasPrefix(res.String(), "pass:") {
+		t.Errorf("gate check on the solution: exit %d\n%s", code, res.String())
+	}
 }
