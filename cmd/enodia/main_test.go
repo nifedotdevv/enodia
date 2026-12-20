@@ -35,13 +35,21 @@ func TestRunExitCodes(t *testing.T) {
 		{[]string{}, 2},
 		{[]string{"bogus"}, 2},
 		{[]string{"watch"}, 2},
-		// Only usage errors for init and claim: run here, they would find
-		// this real repository (TestInit and TestClaim use temp repos).
+		// Only usage errors for init, claim, install, uninstall and
+		// doctor: run here, they would find this real repository (their
+		// own tests use temp repos).
 		{[]string{"init", "extra"}, 2},
 		{[]string{"claim"}, 2},
 		{[]string{"claim", "--release"}, 2},
 		{[]string{"claim", "--bogus", "x.go"}, 2},
-		{[]string{"install", "claude-code"}, 1},
+		{[]string{"install"}, 2},
+		{[]string{"install", "codex"}, 2},
+		{[]string{"install", "claude-code", "extra"}, 2},
+		{[]string{"install", "--force"}, 2},
+		{[]string{"uninstall"}, 2},
+		{[]string{"uninstall", "cursor"}, 2},
+		{[]string{"doctor", "extra"}, 2},
+		{[]string{"doctor", "--bogus"}, 2},
 		{[]string{"up", "--bogus"}, 2},
 		{[]string{"up", "extra"}, 2},
 		{[]string{"down", "extra"}, 2},
