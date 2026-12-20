@@ -224,10 +224,19 @@ func (l *live) daemonLog() string {
 // Haiku, and only the tools in allowed, and returns its result.
 func (l *live) claude(dir string, timeout time.Duration, prompt string, allowed ...string) string {
 	l.t.Helper()
+	res, _ := l.claudeStream(dir, timeout, prompt, allowed...)
+	return res
+}
+
+// claudeStream is claude with every message of the session, subagents'
+// included (stream-json), as raw JSON lines.
+func (l *live) claudeStream(dir string, timeout time.Duration, prompt string, allowed ...string) (string, []string) {
+	l.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, l.claudePath, "-p", prompt,
-		"--setting-sources", "project,local", "--allowedTools", strings.Join(allowed, " "), "--model", "haiku", "--output-format", "json")
+		"--setting-sources", "project,local", "--allowedTools", strings.Join(allowed, " "), "--model", "haiku",
+		"--output-format", "stream-json", "--verbose")
 	cmd.Dir, cmd.Env = dir, l.claudeEnv
 	cmd.Stdin = strings.NewReader("")
 	var out, errOut bytes.Buffer
@@ -236,12 +245,21 @@ func (l *live) claude(dir string, timeout time.Duration, prompt string, allowed 
 	if err := cmd.Run(); err != nil {
 		l.t.Fatalf("claude: %v\n%s\n%s", err, out.String(), errOut.String())
 	}
-	var res struct {
-		Result string `json:"result"`
+	var lines []string
+	result := ""
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		lines = append(lines, line)
+		var m struct {
+			Type   string `json:"type"`
+			Result string `json:"result"`
+		}
+		if json.Unmarshal([]byte(line), &m) == nil && m.Type == "result" {
+			result = m.Result
+		}
 	}
-	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
-		l.t.Fatalf("claude output: %v\n%s", err, out.String())
-	}
-	l.t.Logf("Claude Code session in %s (%s):\n%s", dir, time.Since(start).Round(time.Second), res.Result)
-	return res.Result
+	l.t.Logf("Claude Code session in %s (%s):\n%s", dir, time.Since(start).Round(time.Second), result)
+	return result, lines
 }
