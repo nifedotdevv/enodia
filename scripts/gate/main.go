@@ -4,21 +4,29 @@
 //
 //	gate setup DIR     the sample repository, in a new folder
 //	gate check DIR     the page in DIR against TASK.md (exit 1 if it fails)
+//	gate run [-without] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	                   one session, with Enodia unless -without, kept in OUT
+//
+// A run uses project settings only (--setting-sources project,local), no
+// MCP server but Enodia's (--strict-mcp-config), and only the tools in
+// Tools: no Bash.
 package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup DIR | gate check [-json] DIR"
+const usage = "usage: gate setup DIR | gate check [-json] DIR | gate run [-without] [-model M] [-timeout D] [-enodia BIN] OUT"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -58,6 +66,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !r.Pass {
 			return 1
 		}
+		return 0
+	case "run":
+		fs := flag.NewFlagSet("run", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		without := fs.Bool("without", false, "run without Enodia")
+		model := fs.String("model", "haiku", "Claude Code's model")
+		timeout := fs.Duration("timeout", 30*time.Minute, "how long the session may take")
+		bin := fs.String("enodia", "bin/enodia", "the enodia binary")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 1 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		out, _ := filepath.Abs(fs.Arg(0))
+		exe, _ := filepath.Abs(*bin)
+		info, err := Run(out, exe, *model, *without, *timeout, stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, "gate:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "gate: session took %.0f s (exit %d); everything is in %s\n", info.Seconds, info.ExitCode, out)
+		data, _ := os.ReadFile(filepath.Join(out, "check.json"))
+		var r Result
+		json.Unmarshal(data, &r)
+		printCheck(stdout, r)
 		return 0
 	}
 	fmt.Fprintf(stderr, "gate: unknown command %q\n", args[0])
