@@ -264,6 +264,13 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - **Who is calling:** the agent whose worktree holds the session's folder. For a subagent, a `PreToolUse` hook on `mcp__enodia__.*` records its `tool_use_id`, and the MCP request carries the same ID in `_meta["claudecode/toolUseId"]` (spike, section 2).
 - **Registration:** the spike didn't check how Claude Code finds MCP servers for sessions in linked worktrees, so this step starts there. Install registers the server where every worktree's sessions see it without committing a file. It never writes user-level Claude Code config (`~/.claude.json`) unless the user passes a flag for it.
 
+**As built:**
+
+- **Registration, checked with Claude Code 2.1.353:** `.mcp.json` is read from the session's checkout walking up, so the main checkout's reaches nested subagent worktrees but not linked worktrees; `mcpServers` in `settings.local.json` is ignored. Install therefore writes Enodia's entry into every worktree's untracked `.mcp.json` (as text, kept out of git through `info/exclude`), never a committed one and never `~/.claude.json`. A worktree added later needs install again; `enodia doctor` names it. Whether `enabledMcpjsonServers` spares interactive sessions the approval prompt is not checked: `-p` runs never ask.
+- **Claims stay per worktree agent.** A subagent sharing a folder claims for the folder's agent; the daemon remembers which subagent made each explicit claim (in memory), names it in answers (`by`, `claimed_by`), and its `report_done` releases only those.
+- **Answers** are the daemon's JSON, both as text and `structuredContent`; tool errors are fixed sentences.
+- **Live proof** (`make live`, `TestMCPTools`): one headless session in a linked worktree calls all four tools, and so does a subagent it launches; every result, read from Claude Code's own stream, is a JSON object of facts, and the subagent's are attributed to it.
+
 **Acceptance tests**
 
 - A scripted MCP client completes the handshake, lists the four tools and calls each against a temp repo.
