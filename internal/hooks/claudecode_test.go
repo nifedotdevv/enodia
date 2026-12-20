@@ -1,8 +1,11 @@
 package hooks
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/nifedotdevv/enodia/internal/daemon"
@@ -37,6 +40,12 @@ func TestParseClaudeCode(t *testing.T) {
 		{"read-main-thread.json", daemon.CheckEditRequest{
 			Harness: "claude-code", Event: "PreToolUse", Tool: "Read", ToolUseID: "toolu_01Avjm5QgH3Bdjxdbt6F83qv",
 			SessionID: "590d90c2-e71c-410a-9b12-569ab80ac354", Cwd: repo, Path: repo + "/notes/a.txt"}},
+		{"bash-cat.json", daemon.CheckEditRequest{
+			Harness: "claude-code", Event: "PreToolUse", Tool: "Bash", ToolUseID: "toolu_01P1e7fvuu7sHGgrk8RsNDe7",
+			SessionID: "cd4faee0-2740-40a6-b47d-7b039b749cba", Cwd: repo, Reads: []string{"notes.txt"}}},
+		{"bash-cd-head-grep.json", daemon.CheckEditRequest{
+			Harness: "claude-code", Event: "PreToolUse", Tool: "Bash", ToolUseID: "toolu_015EeKvADXzcvDqV2JK9Kn8X",
+			SessionID: "cd4faee0-2740-40a6-b47d-7b039b749cba", Cwd: repo, Reads: []string{"src/a.js"}}},
 		{"session-start-startup.json", daemon.CheckEditRequest{Harness: "claude-code", Event: "SessionStart", Source: "startup",
 			SessionID: "be953a12-4366-45db-acea-2362bb83f49d", Cwd: repo}},
 		{"session-start-resume.json", daemon.CheckEditRequest{Harness: "claude-code", Event: "SessionStart", Source: "resume",
@@ -60,7 +69,7 @@ func TestParseClaudeCode(t *testing.T) {
 			t.Errorf("%s: %v", tt.fixture, err)
 			continue
 		}
-		if got != tt.want {
+		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s:\n got  %+v\n want %+v", tt.fixture, got, tt.want)
 		}
 	}
@@ -121,5 +130,26 @@ func TestParseClaudeCodeMalformed(t *testing.T) {
 	req, err := ParseClaudeCode([]byte(`{"cwd":"/r","tool_name":"Bash","tool_input":{"command":"ls"},"new_field":{"x":1}}`))
 	if err != nil || req.Cwd != "/r" || req.Tool != "Bash" || req.Path != "" {
 		t.Errorf("Bash payload: %+v, %v", req, err)
+	}
+}
+
+// TestBashCommandNeverSent: of a Bash call, only the paths it reads go to
+// the daemon: never the command or the model's description of it.
+func TestBashCommandNeverSent(t *testing.T) {
+	for _, fixture := range []string{"bash-cat.json", "bash-cd-head-grep.json"} {
+		data, err := os.ReadFile(filepath.Join("testdata", "claude-code", fixture))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := ParseClaudeCode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, _ := json.Marshal(req)
+		for _, secret := range []string{"cat notes", "head -n", "grep", "Print contents", "Filter first line", "description", "command"} {
+			if strings.Contains(string(sent), secret) {
+				t.Errorf("%s: the request carries %q: %s", fixture, secret, sent)
+			}
+		}
 	}
 }

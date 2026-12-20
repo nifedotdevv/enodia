@@ -38,6 +38,8 @@ type claudeCodePayload struct {
 	ToolInput     struct {
 		FilePath     string `json:"file_path"`
 		NotebookPath string `json:"notebook_path"` // NotebookEdit
+		// Bash: read only to find the files it reads (BashReads); never sent.
+		Command string `json:"command"`
 		// Agent: the launch's description and the subagent's type.
 		Description  string `json:"description"`
 		SubagentType string `json:"subagent_type"`
@@ -65,7 +67,7 @@ func ParseClaudeCode(data []byte) (daemon.CheckEditRequest, error) {
 	if path == "" {
 		path = p.ToolInput.NotebookPath
 	}
-	return daemon.CheckEditRequest{
+	req := daemon.CheckEditRequest{
 		Harness:   HarnessClaudeCode,
 		Event:     p.HookEventName,
 		Source:    p.Source,
@@ -76,7 +78,12 @@ func ParseClaudeCode(data []byte) (daemon.CheckEditRequest, error) {
 		AgentType: p.AgentType,
 		Cwd:       p.Cwd,
 		Path:      path,
-	}, nil
+	}
+	if p.ToolName == "Bash" && p.HookEventName == daemon.EventPreToolUse {
+		req.Path = ""
+		req.Reads = BashReads(p.ToolInput.Command)
+	}
+	return req, nil
 }
 
 // ParseClaudeCodeEvent reads a Claude Code hook payload into an
@@ -157,6 +164,14 @@ func Ask(ctx context.Context, req daemon.CheckEditRequest) (daemon.CheckEdit, er
 	}
 	defer c.Close()
 	req.Cwd, req.Path = cwd, path
+	reads := make([]string, 0, len(req.Reads))
+	for _, r := range req.Reads {
+		if !filepath.IsAbs(r) {
+			r = filepath.Join(cwd, r)
+		}
+		reads = append(reads, daemon.ResolvePath(r))
+	}
+	req.Reads = reads
 	return c.CheckEdit(req)
 }
 

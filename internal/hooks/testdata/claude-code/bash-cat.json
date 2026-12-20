@@ -1,0 +1,21 @@
+{
+  "session_id": "cd4faee0-2740-40a6-b47d-7b039b749cba",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/cd4faee0-2740-40a6-b47d-7b039b749cba.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "prompt_id": "8bb73e03-82f1-40c1-aa8e-f0a577565653",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "cat notes.txt",
+    "description": "Print contents of notes.txt"
+  },
+  "tool_use_id": "toolu_01P1e7fvuu7sHGgrk8RsNDe7"
+}
