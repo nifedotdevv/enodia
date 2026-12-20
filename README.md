@@ -2,7 +2,7 @@
 
 Enodia is a coordination layer for parallel AI coding agents. It is a single Go binary that runs a local daemon beside agents such as Claude Code, Codex and Cursor. It watches each agent's git worktree, tracks who owns which files, test-merges branches in the background with `git merge-tree`, and warns agents through harness hooks before they edit, so parallel agents stop duplicating work and breaking each other's code.
 
-> **Status:** early development. `enodia init`, `up`, `down`, `status`, `claim`, `doctor` and `version` work, and `enodia hook claude-code` answers Claude Code's hooks: it warns an agent about other agents' work on a file at the Read, blocks an edit into a confirmed conflict once, and gives a roster when a session starts (`git config enodia.enforce off|once|strict`); `install` prints "not implemented yet".
+> **Status:** early development. `enodia init`, `up`, `down`, `status`, `claim`, `install`, `uninstall`, `doctor` and `version` work. `enodia install claude-code` wires Enodia's hooks into Claude Code for every worktree of the repository; the hooks warn an agent about other agents' work on a file at the Read, block an edit into a confirmed conflict once, and give a roster when a session starts (`git config enodia.enforce off|once|strict`). The MCP server and subagent mode are not built yet.
 
 ## Dev quick start
 
@@ -14,7 +14,8 @@ make test             # go test ./... (every unit and integration test)
 make test-fast        # go test -short ./... (skips tests that wait in real time)
 make e2e              # end-to-end: the real binary, a temp repo, scripted agents
 make lint             # go vet, the end-to-end test included
-./bin/enodia doctor   # checks git version and that you're in a git repo
+make live             # opt-in: real Claude Code sessions (Haiku) in a temp repo; needs a signed-in claude
+./bin/enodia doctor   # checks git, Claude Code, the installed hooks and the daemon
 ./bin/enodia version
 ```
 
@@ -25,16 +26,21 @@ Each agent works in its own git worktree. From inside the repository:
 ```sh
 enodia init                   # check git and create the claims log (optional: the daemon creates it too)
 enodia up                     # start the daemon in the background
+enodia install claude-code    # add Enodia's hooks to Claude Code, for sessions in every worktree
+enodia doctor                 # check the hooks are installed and reach the daemon from every worktree
 enodia status                 # agents, overlaps, conflicts and claims
 enodia status --json          # the same, for scripts
 enodia status --check         # exit 1 if any conflicts exist
 enodia claim src/api.go       # in an agent's worktree: claim a file for that agent
 enodia claim --release src/api.go
 enodia down                   # stop the daemon
+enodia uninstall claude-code  # remove exactly the hooks install added
 enodia up --foreground        # debug: run attached, print each result; Ctrl-C stops
 ```
 
 Claims say who owns a file. The first agent to change a file owns it until that change is gone (undone, or merged into the base), then the claim passes to the next agent still changing it; `enodia claim` makes an explicit claim that lasts until released. Claims only inform: they never block an edit. They live in git, in the ref `refs/enodia/claims` (`git show refs/enodia/claims:claims.json`), so every worktree sees them and they survive a restart. That ref is the only thing Enodia writes outside git's object store; it shows up in `git log --all` and is pushed by `git push --mirror`.
+
+`enodia install claude-code` merges three hooks (`PreToolUse` on Read, Edit, Write and NotebookEdit, `SessionStart`, `SubagentStart`) into the main checkout's `.claude/settings.local.json`, which Claude Code reads for sessions in every worktree. Your other settings and hooks stay exactly as they are, byte for byte, and `uninstall` gives the file back as it was. If git doesn't ignore the file yet, install adds it to `.git/info/exclude`. In a bare repository, which has no main checkout, each worktree gets its own file; run install again after adding a worktree.
 
 Conflicts are found between agents (`feat/a x feat/b`) and, once the base branch has moved on, between an agent and the base (`feat/b vs main`), for example after another agent's work has been merged.
 

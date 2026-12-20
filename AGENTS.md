@@ -6,7 +6,7 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 
 - **Event-driven, never poll.** React to OS file events and git hooks, debounced; never poll `git status` or the file system on a timer.
 - **Hooks are fast and fail open.** A hook answers from in-memory state in under 50 ms. If the daemon is slow or down, the hook returns nothing after 200 ms and the agent carries on as if Enodia were not there.
-- **Read-only toward user code.** Never edit files, switch branches, commit, push or touch the real index. Enodia's only writes are git objects and refs under `refs/enodia/`.
+- **Read-only toward user code.** Never edit files, switch branches, commit, push or touch the real index. Enodia's only writes are git objects and refs under `refs/enodia/`, plus what `enodia install claude-code` writes when the user runs it (see Install). The daemon never writes settings files.
 - **Merge checks never use a working folder.** Use `git merge-tree --write-tree` on snapshot commits, inside git's object store, and only for agent pairs that share files. merge-tree exits 1 both for conflicts and for some errors, so exit 1 counts as conflicts only when stdout starts with a tree ID.
 - **Facts, not free text.** Build every warning from structured data (agent, branch, file, symbol, time). Never pass one agent's messages, commit text or other free text into another agent's context.
 - **Local only.** The socket is readable only by the user's account. No network listener, no telemetry.
@@ -66,7 +66,16 @@ Enodia is a coordination layer for parallel AI coding agents. It is a single Go 
 - **Output:** `additionalContext` for a warning, `permissionDecision: "deny"` with the facts as the reason for a block, nothing otherwise. Never `allow` or `ask`, and never exit 2. All text is built in `internal/hooks/text.go` from the answer's fields; names and paths are quoted when not plain and capped (names 48, paths 160 characters).
 - **Re-check before any conflict is warned about or blocked.** Merge checks keep each conflicted file's blob IDs (merge-tree's stage lines) and both heads; snapshots keep blob IDs (`diff --raw`). The daemon hashes the file in-process as git would (`blob <len>\0`, SHA-1 or SHA-256 by the ID's length; files over 4 MiB, special files and paths through a symlinked folder count as unknown) and reads HEADs and refs from files (loose refs, then `packed-refs`). Anything different, or unknown, is stale: no block, the conflict is left out, and the engine is asked to snapshot those agents now (`Engine.Refresh`, at most every 250 ms per agent). The daemon log has a line per call that warned, blocked or re-checked.
 - **`git config enodia.enforce`:** `off`, `once` (default) or `strict`, read when the daemon starts; any other value stops `enodia up`. Counters (warnings, blocks, retries, edits after a warning) per agent and in total are in `enodia status`.
-- **No test runs Claude Code.** Payloads recorded in the hooks spike are fixtures in `internal/hooks/testdata/claude-code`.
+- **No test in `make test`, `make e2e` or CI runs Claude Code.** Payloads recorded in the hooks spike are fixtures in `internal/hooks/testdata/claude-code`. Only `make live` (`test/live`, build tag `live`) runs real Claude Code sessions: project settings only, from a temp repository (`--setting-sources project,local`), the Read tool only, Haiku, every `CLAUDE*` variable removed, and the real `HOME` only so Claude Code finds its sign-in (git keeps the isolated config).
+
+## Install: `enodia install claude-code`
+
+- **Where Claude Code reads the hooks** (checked with Claude Code 2.1.353, and by `make live`): a session in any worktree, linked or nested under `.claude/worktrees/`, reads the main checkout's `.claude/settings.local.json`, so install writes that one file, which also covers worktrees added later. A bare repository has no main checkout, and Claude Code then reads only each worktree's own file: install writes every worktree's (not Claude Code's subagent worktrees), and a worktree added later needs install again (`enodia doctor` names it). Never `.claude/settings.json` (committed) or `~/.claude`.
+- **Edits text, never re-encodes.** `internal/hooks/settings.go` parses the file with byte offsets and inserts Enodia's matcher groups after the last item of each container, in the file's own indentation, line endings and separators; uninstall deletes exactly those bytes, and the events and `hooks` object it emptied, so install then uninstall gives back the same bytes. A file that is not a JSON object is refused, never rewritten.
+- **Enodia's hooks are recognised** as command hooks running a binary named `enodia` (or the running binary) with `args: ["hook", "claude-code"]`, `timeout: 1`, `onFailure: "continue"`. A second install changes nothing; one from a moved binary replaces them; a hook someone else added to Enodia's matcher group stays.
+- **Writes are atomic and check for other writers:** a temp file in the same folder, the old mode kept, renamed into place only if the file still holds what was read (Claude Code writes permission rules into it); otherwise it starts over, three times at most.
+- **Kept out of git:** a committed settings file is refused. If `git check-ignore` says the file is not ignored, install adds a marked two-line block to the shared `info/exclude`; uninstall removes exactly that block.
+- **`enodia doctor`** checks git, Claude Code's version (2.1.295+), that the hooks are installed and current in every file Claude Code reads, that the binary they run exists, that the file is ignored, that the hook's no-git walk reaches the daemon's socket from every worktree, that the daemon answers, and runs the installed hook from every worktree with a payload nothing is decided on (a Bash call), checking the daemon counted each call. It warns about Claude Code's sandbox placeholder at `.git/config.lock`.
 
 ## Tests
 
@@ -85,6 +94,7 @@ make build            # bin/enodia
 make test             # go test ./... (every unit and integration test)
 make test-fast        # go test -short ./... (skips tests that wait in real time)
 make e2e              # end-to-end: the real binary, a temp repo, scripted agents
+make live             # real Claude Code sessions (opt-in, never in CI; needs a signed-in claude)
 make lint             # go vet, the end-to-end test included
 go test -race ./...   # must pass before every commit
 ```

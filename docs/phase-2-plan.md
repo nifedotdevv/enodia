@@ -200,6 +200,7 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 **Goal:** one command wires Enodia into Claude Code for every session and subagent in the repository, and one command takes it out again.
 
 - **Where:** the main checkout's `.claude/settings.local.json`. It is the one settings file Claude Code reads for sessions in every worktree and for every subagent, and it is never committed (spike, run I). `.claude/settings.json` (committed, read per worktree) and `~/.claude` are left alone. Install may run git to find the main checkout; the hook may not.
+- **Checked again with Claude Code 2.1.353** before building: sessions started in a sibling worktree and in a worktree nested under `.claude/worktrees/` ran the main checkout's hooks; a worktree's own `settings.local.json` is read as well, and both files' hooks run. A **bare repository** (including the `.bare` + `.git` file layout) has no main checkout, and there a session ran only its own worktree's file: a file in the bare folder or its parent was ignored. So in a bare repository install writes every worktree's own file, and `enodia doctor` names a worktree added later without one.
 - **Merges, never replaces:** every other setting and hook stays as it is. Enodia's entries are recognised by their command (the enodia binary with `hook claude-code`), so a second install changes nothing, a newer one replaces them, and `enodia uninstall claude-code` removes exactly them. The new file is written to a temp file and renamed into place.
 - **Entries:** the hooks of steps 2.3 and 2.5, each with the binary's absolute path, `timeout: 1` and `onFailure: "continue"`. Not in agent frontmatter: frontmatter hooks don't run in `-p` sessions (spike, section 2).
 - **Kept out of git:** if `git check-ignore` says the file isn't ignored, install adds `/.claude/settings.local.json` to `.git/info/exclude` (shared by all worktrees, never committed) and says so.
@@ -210,7 +211,7 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - In a temp repo with existing settings and hooks, install keeps every other setting; running it twice changes nothing; uninstall removes exactly Enodia's entries and leaves a byte-identical file when nothing else changed.
 - The file ends up ignored by git, without any committed file changing.
 - `enodia doctor` reports each failure above in a temp repo built to have it.
-- By hand: a session started in a linked worktree, and a subagent, run the hooks.
+- A real session started in a linked worktree, and one in a bare repository's worktree, receive a warning (`make live`, opt-in, never in CI). By hand: a subagent runs the hooks.
 
 **Risks**
 
