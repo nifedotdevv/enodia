@@ -116,6 +116,18 @@ func (c *Client) CheckEdit(req CheckEditRequest) (CheckEdit, error) {
 	return *resp.CheckEdit, nil
 }
 
+// AgentEvent tells the daemon what an agent did (agent_event).
+func (c *Client) AgentEvent(req AgentEventRequest) (AgentEvent, error) {
+	resp, err := c.Do(Request{Type: TypeAgentEvent, AgentEvent: &req})
+	if err != nil {
+		return AgentEvent{}, err
+	}
+	if resp.AgentEvent == nil {
+		return AgentEvent{}, errors.New("agent_event response has no agent_event")
+	}
+	return *resp.AgentEvent, nil
+}
+
 // Claim claims files for the agent whose worktree holds req.Cwd, or
 // releases them. A folder in no agent's worktree gets an *Error with
 // CodeNotAgent.

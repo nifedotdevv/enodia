@@ -175,6 +175,17 @@ func (m *memory) count(agent string, add func(*Counters)) {
 	add(c)
 }
 
+// countAlso counts for a session's agent as well, the total left alone:
+// the call was counted for its worktree's agent already.
+func (m *memory) countAlso(agent string, add func(*Counters)) {
+	c, ok := m.counters[agent]
+	if !ok {
+		c = &Counters{}
+		m.counters[agent] = c
+	}
+	add(c)
+}
+
 // dueRefresh returns the IDs not asked to snapshot within refreshEvery,
 // and records them as asked now.
 func (m *memory) dueRefresh(ids []string, now time.Time) []string {

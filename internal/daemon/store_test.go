@@ -44,9 +44,9 @@ func TestStore(t *testing.T) {
 	if gb.Name != "wt-b" || gb.Branch != "" || !gb.Detached || gb.LastChange == nil || !gb.LastChange.Equal(t0.Add(2*time.Minute)) {
 		t.Errorf("agent b = %+v (a deletion dates from when it was seen)", gb)
 	}
-	if len(st.Conflicts) != 3 || st.Conflicts[0] != (ConflictStatus{Type: "content", File: "x.go", A: AgentRef(ra), B: AgentRef(rb)}) ||
+	if len(st.Conflicts) != 3 || st.Conflicts[0] != (ConflictStatus{Type: "content", File: "x.go", A: AgentRef{ID: ra.ID, Name: ra.Name}, B: AgentRef{ID: rb.ID, Name: rb.Name}}) ||
 		st.Conflicts[1].Type != "modify/delete" || st.Conflicts[1].File != "y.go" ||
-		st.Conflicts[2] != (ConflictStatus{Type: "content", File: "z.go", A: AgentRef(rb), B: AgentRef{ID: "base:main", Name: "main", Base: true}}) {
+		st.Conflicts[2] != (ConflictStatus{Type: "content", File: "z.go", A: AgentRef{ID: rb.ID, Name: rb.Name}, B: AgentRef{ID: "base:main", Name: "main", Base: true}}) {
 		t.Errorf("conflicts = %+v, want one per file with its type, the last with main", st.Conflicts)
 	}
 	if len(st.Overlaps) != 1 || st.Overlaps[0].File != "x.go" {

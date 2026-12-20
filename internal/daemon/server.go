@@ -219,6 +219,8 @@ func (s *server) serve(ctx context.Context, cfg watcher.Config) error {
 		engine.WrapCheck(s.opts.wrapCheck)
 	}
 	s.store.refresh = engine.Refresh // set before any request is served
+	s.store.sweep = make(chan struct{}, 1)
+	go s.store.runMarkSweeper(ctx, s.opts.Git)
 	engineErr := make(chan error, 1)
 	go func() { engineErr <- engine.Run(ctx) }()
 
@@ -422,7 +424,7 @@ func (s *server) handleConn(conn *net.UnixConn) {
 		if !ok {
 			return
 		}
-		if resp.Type == TypeCheckEdit {
+		if resp.Type == TypeCheckEdit || resp.Type == TypeAgentEvent {
 			// Counted before the answer goes out, so a client that has
 			// its answer always finds the call in status.
 			s.store.hooks.record(time.Since(start))
@@ -494,6 +496,13 @@ func (s *server) handle(line []byte) Response {
 			s.log.Print(rec)
 		}
 		resp.CheckEdit = &ans
+	case TypeAgentEvent:
+		if req.AgentEvent == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "agent_event request has no \"agent_event\" field"}
+			return resp
+		}
+		ans := s.store.agentEvent(*req.AgentEvent, time.Now())
+		resp.AgentEvent = &ans
 	case TypeClaim:
 		if req.Claim == nil {
 			resp.Error = &Error{Code: CodeBadRequest, Message: "claim request has no \"claim\" field"}
