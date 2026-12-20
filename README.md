@@ -15,6 +15,7 @@ make test-fast        # go test -short ./... (skips tests that wait in real time
 make e2e              # end-to-end: the real binary, a temp repo, scripted agents
 make lint             # go vet, the end-to-end test included
 make live             # opt-in: real Claude Code sessions (Haiku) in a temp repo; needs a signed-in claude
+make gate             # opt-in: the gate demo, with and without Enodia, compared (Haiku; GATE_DIR keeps the runs)
 ./bin/enodia doctor   # checks git, Claude Code, the installed hooks and the daemon
 ./bin/enodia version
 ```
@@ -63,7 +64,8 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 | `internal/merge/` | Background test merges via `git merge-tree --write-tree` |
 | `internal/daemon/` | Long-lived process: runs the watcher, keeps the latest state in memory, serves it over a user-only Unix socket (JSON lines) |
 | `internal/hooks/` | Per-harness hook adapters (Claude Code first); fail open |
-| `internal/mcp/` | MCP server: `claim`, `who_owns`, `peers`, `report_done` (planned, step 2.6) |
+| `internal/mcp/` | MCP server (`enodia mcp`): `claim`, `who_owns`, `peers`, `report_done`, answered by the daemon |
+| `scripts/gate/` | Phase 2's gate demo: four subagents build a landing page with and without Enodia (`make gate`) |
 | `docs/` | Product and research docs |
 | `web/` | The landing page (Astro, static); see [web/README.md](web/README.md) |
 
@@ -72,6 +74,7 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 - [Docs index](docs/README.md)
 - [Product requirements (PRD)](docs/PRD.md)
 - [Phase 1 report](docs/phase-1-report.md)
+- [Phase 2 report](docs/phase-2-report.md): the gate demo with and without Enodia, side by side
 - [Research review](docs/research-review.md)
 - [Landing page](web/) ([spec](docs/landing-page-spec.md), [what changes when Phase 2 ships](web/TODO.md))
 
