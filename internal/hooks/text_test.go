@@ -124,6 +124,20 @@ func TestUnreadBlockText(t *testing.T) {
 	}
 }
 
+// TestWarningSeveralFiles: a warning about the files one Bash command
+// reads names each fact's file, and its last line counts the rest
+// without naming one file for them all.
+func TestWarningSeveralFiles(t *testing.T) {
+	var facts []daemon.Fact
+	for _, f := range []string{"a.go", "b.go", "c.go", "d.go"} {
+		facts = append(facts, daemon.Fact{Kind: daemon.FactChanging, File: f, Agent: payments, Worktree: "../payments", Change: "M", At: at(time.Minute)})
+	}
+	lines := strings.Split(WarningText(facts, now), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "b.go") || lines[2] != "Enodia: 2 more facts (enodia status lists them)." {
+		t.Errorf("warning:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 // TestTextEscaped: names and paths with newlines, quotes or instructions
 // come out quoted, escaped and capped: they cannot add a line or read as
 // Enodia's own words.

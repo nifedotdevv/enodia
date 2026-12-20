@@ -232,12 +232,17 @@ func capLines(lines []string, facts []daemon.Fact) []string {
 	if len(lines) <= maxLines {
 		return lines
 	}
-	file := ""
-	if len(facts) > 0 {
-		file = facts[0].File
+	about := ""
+	for i, f := range facts {
+		if i == 0 {
+			about = " about " + path(f.File)
+		} else if f.File != facts[0].File {
+			about = "" // a Bash command's reads: several files
+			break
+		}
 	}
 	more := len(lines) - (maxLines - 1)
-	return append(lines[:maxLines-1:maxLines-1], fmt.Sprintf("Enodia: %d more facts about %s (enodia status lists them).", more, path(file)))
+	return append(lines[:maxLines-1:maxLines-1], fmt.Sprintf("Enodia: %d more facts%s (enodia status lists them).", more, about))
 }
 
 // RosterText is the roster a starting session or subagent gets: one line
