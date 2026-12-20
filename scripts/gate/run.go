@@ -201,7 +201,9 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 				}
 				prev = string(key)
 				info.Snapshots++
-				fmt.Fprintf(timeline, "{\"at\":%q,\"status\":%s}\n", time.Now().Format(time.RFC3339Nano), bytes.TrimSpace(raw))
+				var line bytes.Buffer // one JSON object per line
+				json.Compact(&line, raw)
+				fmt.Fprintf(timeline, "{\"at\":%q,\"status\":%s}\n", time.Now().Format(time.RFC3339Nano), line.Bytes())
 				rows := 0
 				for _, a := range st.Agents {
 					last[a.ID] = a
