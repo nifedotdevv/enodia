@@ -3,11 +3,9 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
 )
@@ -30,10 +28,12 @@ Commands:
   claim <file>...    claim files for the agent whose worktree this is;
                      claims inform other agents and never block an edit
     --release          release your explicit claims on them instead
-  install <harness>  install hooks and MCP config for a harness
+  install claude-code    add Enodia's hooks to Claude Code's local settings,
+                         for sessions in every worktree of this repository
+  uninstall claude-code  remove exactly the hooks install added
   hook claude-code   run by Claude Code's hooks, with the payload on stdin;
                      always exits 0, within 200 ms
-  doctor             check that this machine and repository are ready
+  doctor             check git, Claude Code, the installed hooks and the daemon
   version            print the version
   help               show this help
 
@@ -44,6 +44,8 @@ this repository.
 Settings, read from git config when the daemon starts:
   enodia.base                 branch agents start from (default: main)
   enodia.includeBaseWorktree  count a worktree on the base branch as an agent (default: false)
+  enodia.enforce              off, once or strict: block edits into a confirmed conflict
+                              never, once per conflict, or while it lasts (default: once)
 `
 
 // exitNotRunning: status found no daemon for the repository.
@@ -57,6 +59,7 @@ func main() {
 type cli struct {
 	git            *gitx.Git
 	dir            string // a folder in the repository; "." from main
+	exe            string // the binary hooks run; "" for this one
 	stdout, stderr io.Writer
 }
 
@@ -74,7 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "enodia", version)
 		return 0
 	case "doctor":
-		return doctor(stdout)
+		return c.doctor(args[1:])
 	case "up":
 		return c.up(args[1:])
 	case "down":
@@ -88,50 +91,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "claim":
 		return c.claim(args[1:])
 	case "install":
-		if len(args) < 2 {
-			fmt.Fprintf(stderr, "enodia %s: missing argument\n\n%s", cmd, usage)
-			return 2
-		}
-		return notImplemented(cmd, stderr)
+		return c.install(args[1:])
+	case "uninstall":
+		return c.uninstall(args[1:])
 	default:
 		fmt.Fprintf(stderr, "enodia: unknown command %q\n\n%s", cmd, usage)
 		return 2
 	}
-}
-
-func notImplemented(cmd string, stderr io.Writer) int {
-	fmt.Fprintf(stderr, "enodia %s: not implemented yet\n", cmd)
-	return 1
-}
-
-// doctor checks the environment and prints one ✓/✗ line per check.
-func doctor(stdout io.Writer) int {
-	ctx := context.Background()
-	g := gitx.New()
-	ok := true
-
-	v, err := g.Version(ctx)
-	switch {
-	case err != nil:
-		fmt.Fprintf(stdout, "✗ could not run git: %v\n", err)
-		ok = false
-	case !v.AtLeast(gitx.MinVersion):
-		fmt.Fprintf(stdout, "✗ git %s is too old; need %s or newer\n", v, gitx.MinVersion)
-		ok = false
-	default:
-		fmt.Fprintf(stdout, "✓ git %s (need %s+)\n", v, gitx.MinVersion)
-	}
-
-	top, err := g.Run(ctx, ".", "rev-parse", "--show-toplevel")
-	if err != nil {
-		fmt.Fprintln(stdout, "✗ current folder is not inside a git repository")
-		ok = false
-	} else {
-		fmt.Fprintf(stdout, "✓ inside git repository %s\n", strings.TrimSpace(string(top)))
-	}
-
-	if !ok {
-		return 1
-	}
-	return 0
 }

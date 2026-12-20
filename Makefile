@@ -1,6 +1,6 @@
 BINARY := bin/enodia
 
-.PHONY: build test test-fast e2e lint clean
+.PHONY: build test test-fast e2e live lint clean
 
 # Extra flags for `make test` and `make test-fast`, e.g. TESTFLAGS=-race
 TESTFLAGS ?=
@@ -20,8 +20,15 @@ test-fast:
 e2e:
 	go test -tags e2e -count=1 -v ./test/e2e
 
+# Real Claude Code sessions (Haiku) against the real binary, in a temp
+# repository with project settings only and the Read tool only. Needs a
+# signed-in claude on PATH; never part of test, e2e or CI.
+live:
+	go test -tags live -count=1 -v ./test/live
+
 lint:
 	go vet -tags e2e ./...
+	go vet -tags live ./test/live
 
 clean:
 	rm -rf bin
