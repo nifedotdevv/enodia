@@ -18,11 +18,23 @@ var Tokens = [][2]string{
 	{"--lantern-font", "Georgia, serif"},
 }
 
+// Sections are the four sections TASK.md asks for, in page order.
+var Sections = []string{"hero", "features", "pricing", "faq"}
+
 // Result is the end state of a run, against TASK.md.
 type Result struct {
-	Tokens   TokenResult `json:"tokens"`
-	Failures []string    `json:"failures"` // every check that failed, in words
-	Pass     bool        `json:"pass"`
+	Sections []SectionResult `json:"sections"`
+	Tokens   TokenResult     `json:"tokens"`
+	Failures []string        `json:"failures"` // every check that failed, in words
+	Pass     bool            `json:"pass"`
+}
+
+// SectionResult is one section's file, and whether index.html loads it.
+type SectionResult struct {
+	Name     string `json:"name"`
+	Exists   bool   `json:"exists"`
+	Exported bool   `json:"exported"` // has a default export
+	Loaded   bool   `json:"loaded"`   // index.html names its file
 }
 
 // TokenResult compares src/tokens.css with Tokens.
@@ -36,6 +48,25 @@ type TokenResult struct {
 // Check reads the page in dir and tests it against TASK.md.
 func Check(dir string) Result {
 	var r Result
+	index, _ := os.ReadFile(filepath.Join(dir, "index.html"))
+	for _, name := range Sections {
+		rel := "src/sections/" + name + ".js"
+		s := SectionResult{Name: name}
+		if data, err := os.ReadFile(filepath.Join(dir, rel)); err == nil {
+			s.Exists, s.Exported = true, strings.Contains(string(data), "export default")
+		}
+		s.Loaded = strings.Contains(string(index), rel)
+		switch {
+		case !s.Exists:
+			r.fail("%s does not exist", rel)
+		case !s.Exported:
+			r.fail("%s has no default export", rel)
+		}
+		if !s.Loaded {
+			r.fail("index.html does not load %s", rel)
+		}
+		r.Sections = append(r.Sections, s)
+	}
 	r.Tokens = checkTokens(dir)
 	for _, n := range r.Tokens.Missing {
 		r.fail("token %s is missing from src/tokens.css", n)

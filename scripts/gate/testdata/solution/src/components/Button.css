@@ -1,0 +1,6 @@
+.lantern-button {
+  background: var(--lantern-flame);
+  color: var(--lantern-ink);
+  border-radius: var(--lantern-radius);
+  font-family: var(--lantern-font);
+}

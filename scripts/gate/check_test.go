@@ -65,6 +65,16 @@ func TestSolutionPasses(t *testing.T) {
 	}
 }
 
+func TestCheckSections(t *testing.T) {
+	failsWith(t, "missing", map[string]string{"src/sections/faq.js": ""}, "src/sections/faq.js does not exist")
+	failsWith(t, "no default export", map[string]string{"src/sections/features.js": "export function features() {}\n"},
+		"src/sections/features.js has no default export")
+	index, _ := os.ReadFile("testdata/solution/index.html")
+	failsWith(t, "not loaded", map[string]string{"index.html": strings.Replace(string(index), `import pricing from "./src/sections/pricing.js";`, "", 1)},
+		"index.html does not load src/sections/pricing.js")
+	failsWith(t, "no index", map[string]string{"index.html": ""}, "index.html does not load src/sections/hero.js")
+}
+
 func TestCheckTokens(t *testing.T) {
 	const ok = ":root {\n  --lantern-ink: #14213D;\n  --lantern-flame: #FCA311;\n  --lantern-paper: #FFFDF7;\n  --lantern-mist: #E5E5E5;\n  --lantern-radius: 12px;\n  --lantern-font: Georgia, serif;\n}\n"
 	if r := Check(page(t, map[string]string{"src/tokens.css": strings.ReplaceAll(ok, "#14213D", "#14213d") + "/* --lantern-x: 1px; */\n"})); !r.Pass {
