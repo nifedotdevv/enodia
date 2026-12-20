@@ -26,8 +26,11 @@ type Result struct {
 	Sections []SectionResult `json:"sections"`
 	Button   ButtonResult    `json:"button"`
 	Tokens   TokenResult     `json:"tokens"`
-	Failures []string        `json:"failures"` // every check that failed, in words
-	Pass     bool            `json:"pass"`
+	// HardCoded lists "file: value" for each token value written out in
+	// a section, a component or index.html instead of var(--lantern-…).
+	HardCoded []string `json:"hard_coded"`
+	Failures  []string `json:"failures"` // every check that failed, in words
+	Pass      bool     `json:"pass"`
 }
 
 // SectionResult is one section's file, and whether index.html loads it.
@@ -177,6 +180,10 @@ func Check(dir string) Result {
 	for _, n := range r.Tokens.Duplicate {
 		r.fail("src/tokens.css defines %s more than once", n)
 	}
+	r.HardCoded = checkHardCoded(dir)
+	for _, h := range r.HardCoded {
+		r.fail("%s is hard-coded instead of using its token", h)
+	}
 	r.Pass = len(r.Failures) == 0
 	return r
 }
@@ -199,6 +206,30 @@ func normValue(v string) string {
 		v = strings.ToUpper(v)
 	}
 	return v
+}
+
+// hardCodable are the token values a page could write out by mistake:
+// the colours and the font. 12px is too common to count.
+var hardCodable = []string{"#14213D", "#FCA311", "#FFFDF7", "#E5E5E5", "Georgia"}
+
+func checkHardCoded(dir string) []string {
+	var found []string
+	for _, rel := range pageFiles(dir) {
+		if rel != "index.html" && !strings.HasPrefix(rel, "src/sections/") && !strings.HasPrefix(rel, "src/components/") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			continue
+		}
+		text := strings.ToUpper(comment.ReplaceAllString(string(data), ""))
+		for _, v := range hardCodable {
+			if strings.Contains(text, strings.ToUpper(v)) {
+				found = append(found, rel+": "+v)
+			}
+		}
+	}
+	return found
 }
 
 func checkTokens(dir string) TokenResult {

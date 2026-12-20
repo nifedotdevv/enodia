@@ -97,6 +97,19 @@ func TestCheckButton(t *testing.T) {
 	}
 }
 
+func TestCheckHardCoded(t *testing.T) {
+	css, _ := os.ReadFile("testdata/solution/src/components/Button.css")
+	failsWith(t, "colour in the Button", map[string]string{"src/components/Button.css": strings.Replace(string(css), "var(--lantern-flame)", "#fca311", 1)},
+		"src/components/Button.css: #FCA311 is hard-coded")
+	failsWith(t, "font in a section", map[string]string{"src/sections/faq.js": "export default function faq() { return `<p style=\"font-family: Georgia\">`; }\n"},
+		"src/sections/faq.js: Georgia is hard-coded")
+	failsWith(t, "colour in index.html", map[string]string{"index.html": "<style>body { background: #FFFDF7 }</style>\n"},
+		"index.html: #FFFDF7 is hard-coded")
+	if r := Check(page(t, map[string]string{"src/components/Button.css": string(css) + "/* flame is #FCA311 */\n"})); !r.Pass {
+		t.Errorf("a value in a comment: %q", r.Failures)
+	}
+}
+
 func TestCheckTokens(t *testing.T) {
 	const ok = ":root {\n  --lantern-ink: #14213D;\n  --lantern-flame: #FCA311;\n  --lantern-paper: #FFFDF7;\n  --lantern-mist: #E5E5E5;\n  --lantern-radius: 12px;\n  --lantern-font: Georgia, serif;\n}\n"
 	if r := Check(page(t, map[string]string{"src/tokens.css": strings.ReplaceAll(ok, "#14213D", "#14213d") + "/* --lantern-x: 1px; */\n"})); !r.Pass {
