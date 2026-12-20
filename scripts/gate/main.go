@@ -7,6 +7,8 @@
 //	gate run [-without] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   one session, with Enodia unless -without, kept in OUT
 //	gate summarize OUT a run's numbers, written to OUT/summary.json
+//	gate compare WITH WITHOUT
+//	                   two summarized runs side by side, as a Markdown table
 //
 // A run uses project settings only (--setting-sources project,local), no
 // MCP server but Enodia's (--strict-mcp-config), only the tools in Tools,
@@ -27,7 +29,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup DIR | gate check [-json] DIR | gate run [-without] [-model M] [-timeout D] [-enodia BIN] OUT | gate summarize OUT"
+const usage = "usage: gate setup DIR | gate check [-json] DIR | gate run [-without] [-model M] [-timeout D] [-enodia BIN] OUT | gate summarize OUT | gate compare WITH WITHOUT"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -93,6 +95,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		printSummary(stdout, s)
+		return 0
+	case "compare":
+		if len(args) != 3 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		var runs [2]Summary
+		for i, dir := range args[1:] {
+			data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+			if err == nil {
+				err = json.Unmarshal(data, &runs[i])
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, "gate:", err)
+				return 1
+			}
+		}
+		Compare(stdout, runs[0], runs[1])
 		return 0
 	case "summarize":
 		if len(args) != 2 {
