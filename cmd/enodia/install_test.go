@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ func TestInstallClaudeCode(t *testing.T) {
 	}
 	installed := readFile(t, settings)
 	found, err := hooks.FindInstalled([]byte(installed), exe)
-	if err != nil || len(found) != 3 || !found[0].Current || found[0].Command != exe {
+	if err != nil || len(found) != len(hooks.Entries) || !found[0].Current || found[0].Command != exe {
 		t.Errorf("installed hooks: %+v, %v\n%s", found, err, installed)
 	}
 	if !strings.Contains(installed, `"command": "/home/user/bin/audit-bash"`) || !strings.Contains(installed, `"Bash(make test:*)"`) {
@@ -149,7 +150,7 @@ func TestInstallClaudeCode(t *testing.T) {
 	if got := readFile(t, exclude); got != excludeBefore {
 		t.Errorf("uninstall did not give back the exclude file:\n%q", got)
 	}
-	for _, want := range []string{"removed 3 Claude Code hooks from " + settings, "removed the lines install added to " + exclude,
+	for _, want := range []string{fmt.Sprintf("removed %d Claude Code hooks from ", len(hooks.Entries)) + settings, "removed the lines install added to " + exclude,
 		"no longer ignored by git, as before install"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("uninstall output lacks %q:\n%s", want, out)
@@ -216,7 +217,7 @@ func TestInstallBareRepository(t *testing.T) {
 		t.Fatalf("install: exit %d\n%s%s", code, out, errOut)
 	}
 	for _, dir := range []string{one, two} {
-		if found, _ := hooks.FindInstalled([]byte(readFile(t, filepath.Join(dir, settingsRel))), c.exe); len(found) != 3 {
+		if found, _ := hooks.FindInstalled([]byte(readFile(t, filepath.Join(dir, settingsRel))), c.exe); len(found) != len(hooks.Entries) {
 			t.Errorf("%s: %d hooks", dir, len(found))
 		}
 		if ignored, err := c.isIgnored(t.Context(), dir, settingsRel); !ignored || err != nil {
@@ -232,7 +233,7 @@ func TestInstallBareRepository(t *testing.T) {
 	}
 	c, out, _ = testCLI(r)
 	c.dir = two
-	if code := c.uninstall([]string{"claude-code"}); code != 0 || strings.Count(out.String(), "removed 3 Claude Code hooks") != 2 {
+	if code := c.uninstall([]string{"claude-code"}); code != 0 || strings.Count(out.String(), fmt.Sprintf("removed %d Claude Code hooks", len(hooks.Entries))) != 2 {
 		t.Errorf("uninstall: exit %d\n%s", code, out)
 	}
 	for _, dir := range []string{one, two} {

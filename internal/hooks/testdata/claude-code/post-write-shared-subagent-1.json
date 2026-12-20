@@ -1,0 +1,32 @@
+{
+  "session_id": "f1b52393-df2c-4c88-a0c4-f134ae46cade",
+  "transcript_path": "/home/user/.claude/projects/-home-user-enodia-spike-repo/f1b52393-df2c-4c88-a0c4-f134ae46cade.jsonl",
+  "cwd": "/home/user/enodia-spike/repo",
+  "prompt_id": "6222f2b1-3090-42fb-89f2-e5e87a23ef81",
+  "permission_mode": "default",
+  "agent_id": "a00f06ba2da9374a6",
+  "agent_type": "general-purpose",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/home/user/enodia-spike/repo/src/button.js",
+    "content": "export const Button = 1;"
+  },
+  "tool_response": {
+    "type": "create",
+    "filePath": "/home/user/enodia-spike/repo/src/button.js",
+    "content": "export const Button = 1;",
+    "structuredPatch": [],
+    "originalFile": null,
+    "userModified": false
+  },
+  "tool_use_id": "toolu_01MYi58UZ9cC2wgkJH4ncDtA",
+  "duration_ms": 24
+}

@@ -346,3 +346,38 @@ func TestUpStatusDown(t *testing.T) {
 		t.Errorf("log mode: %v %v", info.Mode(), err)
 	}
 }
+
+// TestPrintStatusSubagents: agents known from hooks show their session
+// instead of a branch, where they work, and their launch description; a
+// worktree that sessions work in counts the changes no hook saw made.
+func TestPrintStatusSubagents(t *testing.T) {
+	now := time.Date(2026, 12, 13, 15, 10, 0, 0, time.Local)
+	at := now.Add(-time.Minute)
+	st := daemon.Status{
+		Repo: "/src/app", Base: "main", Ready: true,
+		Agents: []daemon.AgentStatus{
+			{ID: "/src/app", Name: "work", Branch: "work", ChangedFiles: 3, LastChange: &at,
+				Sessions: []string{"c56bd543-eec5-4d50"}, Unattributed: 1},
+			{ID: "session:c56bd543-eec5-4d50/a00f06ba2da9374a6", Name: "general-purpose #74a6", ChangedFiles: 2, LastChange: &at,
+				Session: "c56bd543-eec5-4d50", Subagent: "a00f06ba2da9374a6", Type: "general-purpose",
+				Description: "Create the button", Folder: "/src/app", Stopped: true},
+		},
+		Overlaps: []daemon.OverlapStatus{{File: "notes.txt", Agents: []daemon.AgentRef{
+			{ID: "session:c56bd543-eec5-4d50/a00f06ba2da9374a6", Name: "general-purpose #74a6"},
+			{ID: "session:c56bd543-eec5-4d50/af9cd429d4e31b938", Name: "general-purpose #b938"}}}},
+		Daemon: daemon.DaemonStatus{PID: 1},
+	}
+	var out bytes.Buffer
+	printStatus(&out, st, now)
+	for _, want := range []string{
+		"general-purpose #74a6  session c56bd543, stopped  2        15:09:00 (1m ago)\n",
+		`  - general-purpose #74a6 works in the main checkout: "Create the button"` + "\n",
+		"  - work: 1 changed file no hook saw made (Bash, or by hand), in the folder of session c56bd543\n",
+		"  notes.txt  general-purpose #74a6, general-purpose #b938\n",
+		"\nConflicts: none\n", // one folder: nothing to merge, so nothing waits on a check
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, out.String())
+		}
+	}
+}

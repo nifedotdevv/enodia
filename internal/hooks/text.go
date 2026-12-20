@@ -221,11 +221,7 @@ func RosterText(roster []daemon.RosterEntry, now time.Time) string {
 		if len(files) == 0 {
 			continue
 		}
-		line := "Enodia: " + name(e.Agent.Name)
-		if e.Worktree != "" {
-			line += " (worktree " + clipQuote(e.Worktree, maxWorktree) + ")"
-		}
-		line += " is working on " + strings.Join(files, ", ")
+		line := "Enodia: " + label(e.Agent, e.ThisSession, e.InFolder, e.Worktree) + " is working on " + strings.Join(files, ", ")
 		if e.More > 0 {
 			line += fmt.Sprintf(" and %d more %s", e.More, plural(e.More, "file", "files"))
 		}
@@ -236,11 +232,41 @@ func RosterText(roster []daemon.RosterEntry, now time.Time) string {
 
 // who names the other agent and, if it has one, its worktree.
 func who(f daemon.Fact) string {
-	s := name(f.Agent.Name)
-	if f.Worktree != "" {
-		s += " (worktree " + clipQuote(f.Worktree, maxWorktree) + ")"
+	return label(f.Agent, f.ThisSession, f.InFolder, f.Worktree)
+}
+
+// label names an agent: a worktree agent by its name, a Claude Code
+// session's agent as the subagent or main thread of this session or of
+// another (by the start of its ID), and where it works: in the reader's
+// folder, or in another worktree.
+func label(a daemon.AgentRef, thisSession, inFolder bool, worktree string) string {
+	s := name(a.Name)
+	if a.Session != "" {
+		of := "of this session"
+		if !thisSession {
+			of = "of session " + clipQuote(shortSession(a.Session), maxName)
+		}
+		if a.Subagent == "" {
+			s = "the main thread " + of
+		} else {
+			s = "subagent " + s + " " + of
+		}
+	}
+	switch {
+	case worktree != "":
+		s += " (worktree " + clipQuote(worktree, maxWorktree) + ")"
+	case inFolder:
+		s += " in this folder"
 	}
 	return s
+}
+
+// shortSession is the start of a session ID, enough to tell sessions apart.
+func shortSession(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 func lastChange(at *time.Time, now time.Time) string {

@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -77,6 +79,12 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 			if a.Detached {
 				branch = "(detached)"
 			}
+			if a.Session != "" && a.Folder != "" { // known from hooks: no branch of its own
+				branch = "session " + clean(shortSession(a.Session))
+				if a.Stopped {
+					branch += ", stopped"
+				}
+			}
 			last := "-"
 			if a.LastChange != nil {
 				last = when(*a.LastChange, now)
@@ -87,6 +95,21 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 		for _, a := range st.Agents {
 			if a.Error != "" {
 				fmt.Fprintf(w, "  ! %s: %s\n", clean(a.Name), clean(a.Error))
+			}
+			if a.Session != "" && a.Folder != "" {
+				line := fmt.Sprintf("  - %s works in %s", clean(a.Name), clean(relTo(st.Repo, a.Folder)))
+				if a.Description != "" {
+					line += ": " + strconv.Quote(a.Description)
+				}
+				fmt.Fprintln(w, line)
+			}
+			if a.Unattributed > 0 {
+				sessions := make([]string, len(a.Sessions))
+				for i, s := range a.Sessions {
+					sessions[i] = clean(shortSession(s))
+				}
+				fmt.Fprintf(w, "  - %s: %d changed %s no hook saw made (Bash, or by hand), in the folder of session %s\n", clean(a.Name),
+					a.Unattributed, plural(int64(a.Unattributed), "file", "files"), strings.Join(sessions, ", "))
 			}
 		}
 	}
@@ -109,7 +132,7 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 	fmt.Fprintln(w)
 
 	switch {
-	case len(st.Conflicts) == 0 && len(st.Overlaps) > 0 && st.Daemon.LastCheck == nil:
+	case len(st.Conflicts) == 0 && mergeable(st.Overlaps) && st.Daemon.LastCheck == nil:
 		// Agents share files but nothing has been test-merged yet:
 		// "none" would be a guess.
 		fmt.Fprintln(w, "Conflicts: not checked yet")
@@ -228,4 +251,39 @@ func ago(d time.Duration) string {
 // newline in a file name.
 func clean(s string) string {
 	return strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(s)
+}
+
+// mergeable reports whether an overlap is between worktrees, which merge
+// checks test. Agents sharing one folder have nothing to merge.
+func mergeable(overlaps []daemon.OverlapStatus) bool {
+	for _, o := range overlaps {
+		shared := false
+		for _, a := range o.Agents {
+			shared = shared || strings.HasPrefix(a.ID, "session:")
+		}
+		if !shared {
+			return true
+		}
+	}
+	return false
+}
+
+// shortSession is the start of a Claude Code session ID.
+func shortSession(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+// relTo shows path relative to the repository's folder when inside it or
+// beside it, and as it is otherwise.
+func relTo(repo, path string) string {
+	if rel, err := filepath.Rel(repo, path); err == nil {
+		if rel == "." {
+			return "the main checkout"
+		}
+		return rel
+	}
+	return path
 }
