@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -871,7 +872,7 @@ func TestInstall(t *testing.T) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		t.Fatalf("settings: %v\n%s", err, data)
 	}
-	if len(s.Hooks["PreToolUse"]) != 2 || s.Hooks["PreToolUse"][0].Matcher != "Bash" {
+	if len(s.Hooks["PreToolUse"]) != 3 || s.Hooks["PreToolUse"][0].Matcher != "Bash" {
 		t.Errorf("the user's PreToolUse hook is not first and kept:\n%s", data)
 	}
 	run := func(event, dir string, payload []byte) hookOut {
@@ -1022,4 +1023,143 @@ func realDir(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// mcpSession is `enodia mcp` run as Claude Code runs it, from .mcp.json.
+type mcpSession struct {
+	t   *testing.T
+	in  io.WriteCloser
+	out *json.Decoder
+	id  int
+}
+
+func (m *mcpSession) request(method string, params any) json.RawMessage {
+	m.t.Helper()
+	m.id++
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.id, "method": method, "params": params})
+	if _, err := m.in.Write(append(data, '\n')); err != nil {
+		m.t.Fatal(err)
+	}
+	var a struct {
+		ID     int             `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	if err := m.out.Decode(&a); err != nil || a.ID != m.id || a.Error != nil {
+		m.t.Fatalf("%s: %+v, %v", method, a, err)
+	}
+	return a.Result
+}
+
+// call runs a tool with a tool use ID; it returns the text the model
+// reads, and whether it is an error.
+func (m *mcpSession) call(name string, args any, toolUseID string) (string, bool) {
+	m.t.Helper()
+	var r struct {
+		Content []struct{ Text string } `json:"content"`
+		IsError bool                    `json:"isError"`
+	}
+	json.Unmarshal(m.request("tools/call", map[string]any{"name": name, "arguments": args,
+		"_meta": map[string]any{"claudecode/toolUseId": toolUseID, "progressToken": 1}}), &r)
+	if len(r.Content) != 1 {
+		m.t.Fatalf("%s: content %+v", name, r.Content)
+	}
+	return r.Content[0].Text, r.IsError
+}
+
+// TestMCP: install registers `enodia mcp` in every worktree's .mcp.json;
+// the server, run from the main checkout as Claude Code runs it, does
+// the handshake and lists its four tools. Calls whose PreToolUse went
+// through the installed hook are the subagents': one claims a file in
+// worktree A, another (in B) asks who owns it and who its peers are, the
+// first reports done. With the daemon stopped, a tool fails at once.
+func TestMCP(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	out, errOut, code := h.enodia("install", "claude-code")
+	if code != 0 || !strings.Contains(out, "in .mcp.json of 3 worktrees") {
+		t.Fatalf("install: exit %d\n%s%s", code, out, errOut)
+	}
+	var reg struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	for _, dir := range []string{h.r.Dir, h.a, h.b} {
+		data, _ := os.ReadFile(filepath.Join(dir, ".mcp.json"))
+		if err := json.Unmarshal(data, &reg); err != nil || reg.MCPServers["enodia"].Command != bin {
+			t.Fatalf("%s/.mcp.json: %s, %v", dir, data, err)
+		}
+	}
+	srv := reg.MCPServers["enodia"]
+	cmd := exec.Command(srv.Command, srv.Args...)
+	cmd.Dir, cmd.Env = h.r.Dir, h.env // Claude Code starts it in the session's project folder
+	in, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	always(t, func() { in.Close(); cmd.Process.Kill(); cmd.Wait() })
+	m := &mcpSession{t: t, in: in, out: json.NewDecoder(stdout)}
+	m.request("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "e2e", "version": "0"}})
+	in.Write([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"))
+	var tl struct{ Tools []struct{ Name string } }
+	json.Unmarshal(m.request("tools/list", nil), &tl)
+	if len(tl.Tools) != 4 {
+		t.Fatalf("tools: %+v", tl.Tools)
+	}
+
+	// The PreToolUse Claude Code sends for an MCP tool in a subagent
+	// (spike, run D), through the real hook.
+	pre := func(dir, agent, tool, toolUse string) {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{"session_id": "mcp-session", "agent_id": agent, "agent_type": "general-purpose",
+			"cwd": dir, "hook_event_name": "PreToolUse", "tool_name": "mcp__enodia__" + tool, "tool_use_id": toolUse,
+			"tool_input": map[string]any{}, "mcp_server": map[string]any{"name": "enodia", "source": "project"}})
+		if o, _ := h.runHook(dir, payload); o != (hookOut{}) {
+			t.Errorf("PreToolUse %s printed %+v", tool, o)
+		}
+	}
+	const subA, subB = "a00000000000c0de", "a00000000000beef"
+	pre(h.a, subA, "claim", "toolu_e2e_1")
+	text, isErr := m.call("claim", map[string]any{"paths": []string{file}}, "toolu_e2e_1")
+	t.Logf("claim: %s", text)
+	var cl daemon.Claim
+	json.Unmarshal([]byte(text), &cl)
+	if isErr || cl.Agent.Name != "feat/a" || cl.By == nil || cl.By.Name != "general-purpose #c0de" || cl.Results[0].Result != daemon.ClaimClaimed {
+		t.Fatalf("claim from A's subagent: %s", text)
+	}
+	pre(h.b, subB, "who_owns", "toolu_e2e_2")
+	text, _ = m.call("who_owns", map[string]any{"path": file}, "toolu_e2e_2")
+	t.Logf("who_owns: %s", text)
+	var wo daemon.WhoOwns
+	json.Unmarshal([]byte(text), &wo)
+	if wo.Caller == nil || wo.Caller.Name != "general-purpose #beef" || wo.Claim == nil || wo.Claim.Agent.Name != "feat/a" ||
+		wo.ClaimedBy == nil || wo.ClaimedBy.Name != "general-purpose #c0de" {
+		t.Errorf("who_owns from B's subagent: %s", text)
+	}
+	pre(h.b, subB, "peers", "toolu_e2e_3")
+	text, _ = m.call("peers", map[string]any{}, "toolu_e2e_3")
+	t.Logf("peers: %s", text)
+	if !strings.Contains(text, `"name":"feat/a"`) || !strings.Contains(text, `"claims":["calc.go"]`) || strings.Contains(text, "description") {
+		t.Errorf("peers from B's subagent: %s", text)
+	}
+	pre(h.a, subA, "report_done", "toolu_e2e_4")
+	text, _ = m.call("report_done", map[string]any{}, "toolu_e2e_4")
+	t.Logf("report_done: %s", text)
+	if !strings.Contains(text, `"released":["calc.go"]`) || !strings.Contains(text, `"name":"general-purpose #c0de"`) {
+		t.Errorf("report_done from A's subagent: %s", text)
+	}
+	if st, _, _ := h.enodia("status"); !strings.Contains(st, "general-purpose #c0de reported done at") || !strings.Contains(st, "Claims: none") {
+		t.Errorf("status after report_done:\n%s", st)
+	}
+
+	h.down()
+	start := time.Now()
+	text, isErr = m.call("peers", map[string]any{}, "toolu_e2e_5")
+	if took := time.Since(start); !isErr || took > 500*time.Millisecond || !strings.Contains(text, "daemon is not running") {
+		t.Errorf("peers with the daemon stopped: %q (error %v) in %s", text, isErr, took)
+	}
 }

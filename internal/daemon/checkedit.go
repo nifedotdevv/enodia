@@ -38,6 +38,7 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 			s.mem.resetSession(req.SessionID)
 		}
 		s.noteHookAgent(req.SessionID, req.AgentID, req.AgentType, req.Cwd, now)
+		s.noteMCPCall(req, now)
 		s.sweepSubagents(now)
 		s.mu.Unlock()
 	}

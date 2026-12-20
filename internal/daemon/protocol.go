@@ -31,6 +31,13 @@ const (
 	// confirmed edit, a subagent's launch or stop, the session's end. It
 	// answers only ok.
 	TypeAgentEvent = "agent_event"
+	// TypeWhoOwns, TypePeers and TypeReportDone answer the MCP server's
+	// tools (enodia mcp), from memory. Each request carries the MCP call's
+	// tool use ID, which the PreToolUse hook on mcp__enodia__* recorded
+	// with its session, agent and folder: that tells which agent calls.
+	TypeWhoOwns    = "who_owns"
+	TypePeers      = "peers"
+	TypeReportDone = "report_done"
 	// TypeClaim claims files for the agent whose worktree holds the
 	// caller's folder, or releases them.
 	TypeClaim = "claim"
@@ -45,6 +52,9 @@ type Request struct {
 	CheckEdit  *CheckEditRequest  `json:"check_edit,omitempty"`
 	Claim      *ClaimRequest      `json:"claim,omitempty"`
 	AgentEvent *AgentEventRequest `json:"agent_event,omitempty"`
+	WhoOwns    *WhoOwnsRequest    `json:"who_owns,omitempty"`
+	Peers      *PeersRequest      `json:"peers,omitempty"`
+	ReportDone *ReportDoneRequest `json:"report_done,omitempty"`
 }
 
 // Response is one line from the daemon.
@@ -59,6 +69,68 @@ type Response struct {
 	CheckEdit  *CheckEdit  `json:"check_edit,omitempty"`
 	Claim      *Claim      `json:"claim,omitempty"`
 	AgentEvent *AgentEvent `json:"agent_event,omitempty"`
+	WhoOwns    *WhoOwns    `json:"who_owns,omitempty"`
+	Peers      *Peers      `json:"peers,omitempty"`
+	ReportDone *ReportDone `json:"report_done,omitempty"`
+}
+
+// WhoOwnsRequest asks about one file. Path is absolute, or relative to
+// the caller's folder.
+type WhoOwnsRequest struct {
+	Cwd       string `json:"cwd"`                   // the MCP server's folder, used when the tool use ID is unknown
+	ToolUseID string `json:"tool_use_id,omitempty"` // the MCP call's _meta["claudecode/toolUseId"]
+	Path      string `json:"path"`
+}
+
+// WhoOwns is a file's claim, the agents changing it and its conflicts.
+type WhoOwns struct {
+	Caller    *AgentRef        `json:"caller,omitempty"` // the agent asking, if known
+	File      string           `json:"file,omitempty"`   // relative to its worktree; absent outside the repository
+	Claim     *ClaimStatus     `json:"claim,omitempty"`
+	ClaimedBy *AgentRef        `json:"claimed_by,omitempty"` // the subagent that made the explicit claim, if it shares a folder
+	Changes   []AgentChange    `json:"changes"`
+	Conflicts []ConflictStatus `json:"conflicts"`
+}
+
+// PeersRequest asks who else is working.
+type PeersRequest struct {
+	Cwd       string `json:"cwd"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+}
+
+// Peers lists every agent but the caller.
+type Peers struct {
+	Caller *AgentRef `json:"caller,omitempty"`
+	Peers  []Peer    `json:"peers"`
+	More   int       `json:"more,omitempty"` // agents left out
+}
+
+// Peer is one other agent's work, as facts: no launch description or
+// other free text.
+type Peer struct {
+	Agent      AgentRef   `json:"agent"`
+	Branch     string     `json:"branch,omitempty"`
+	Worktree   string     `json:"worktree,omitempty"` // relative to the caller's folder; absent for the caller's own
+	Changed    []string   `json:"changed"`            // files it changed or deleted
+	Created    []string   `json:"created"`            // files it added
+	MoreFiles  int        `json:"more_files,omitempty"`
+	Claims     []string   `json:"claims"` // files it holds a claim on
+	LastChange *time.Time `json:"last_change,omitempty"`
+	Stopped    bool       `json:"stopped,omitempty"`
+	Done       *time.Time `json:"done,omitempty"` // when it called report_done
+}
+
+// ReportDoneRequest says the caller has finished.
+type ReportDoneRequest struct {
+	Cwd       string `json:"cwd"`
+	ToolUseID string `json:"tool_use_id,omitempty"`
+}
+
+// ReportDone is what report_done did: the explicit claims it released.
+type ReportDone struct {
+	Agent    AgentRef  `json:"agent"`
+	Released []string  `json:"released"`
+	Done     time.Time `json:"done"`
 }
 
 // Error codes.
@@ -238,15 +310,17 @@ type RosterEntry struct {
 // symlinks resolved as far as they exist, and must be inside that
 // worktree. A file need not exist yet.
 type ClaimRequest struct {
-	Cwd     string   `json:"cwd"`
-	Paths   []string `json:"paths"`
-	Release bool     `json:"release,omitempty"`
+	Cwd       string   `json:"cwd"`
+	Paths     []string `json:"paths"`
+	Release   bool     `json:"release,omitempty"`
+	ToolUseID string   `json:"tool_use_id,omitempty"` // from the MCP server: the call the hook recorded
 }
 
 // Claim is the answer to a claim request: one result per path, in the
 // request's order.
 type Claim struct {
 	Agent   AgentRef      `json:"agent"`
+	By      *AgentRef     `json:"by,omitempty"` // the subagent that asked, when it shares Agent's folder
 	Results []ClaimResult `json:"results"`
 }
 
@@ -346,8 +420,9 @@ type AgentStatus struct {
 	// For a worktree agent that sessions work in: how many of its changed
 	// files no hook-known agent edited (Bash, another tool, or by hand),
 	// reported as made by "a subagent of session X".
-	Sessions     []string `json:"sessions,omitempty"`
-	Unattributed int      `json:"unattributed,omitempty"`
+	Sessions     []string   `json:"sessions,omitempty"`
+	Unattributed int        `json:"unattributed,omitempty"`
+	Done         *time.Time `json:"done,omitempty"` // report_done, until its next claim or edit
 }
 
 // Counters count what hooks told agents, since the daemon started.

@@ -33,6 +33,8 @@ Commands:
   uninstall claude-code  remove exactly the hooks install added
   hook claude-code   run by Claude Code's hooks, with the payload on stdin;
                      always exits 0, within 200 ms
+  mcp                Enodia's MCP server on stdin and stdout, started by Claude
+                     Code: tools claim, who_owns, peers and report_done
   doctor             check git, Claude Code, the installed hooks and the daemon
   version            print the version
   help               show this help
@@ -94,6 +96,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return c.install(args[1:])
 	case "uninstall":
 		return c.uninstall(args[1:])
+	case "mcp":
+		return mcpServer(args[1:], os.Stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "enodia: unknown command %q\n\n%s", cmd, usage)
 		return 2

@@ -503,6 +503,31 @@ func (s *server) handle(line []byte) Response {
 		}
 		ans := s.store.agentEvent(*req.AgentEvent, time.Now())
 		resp.AgentEvent = &ans
+	case TypeWhoOwns:
+		if req.WhoOwns == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "who_owns request has no \"who_owns\" field"}
+			return resp
+		}
+		ans := s.store.whoOwns(*req.WhoOwns)
+		resp.WhoOwns = &ans
+	case TypePeers:
+		if req.Peers == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "peers request has no \"peers\" field"}
+			return resp
+		}
+		ans := s.store.peers(*req.Peers, time.Now())
+		resp.Peers = &ans
+	case TypeReportDone:
+		if req.ReportDone == nil {
+			resp.Error = &Error{Code: CodeBadRequest, Message: "report_done request has no \"report_done\" field"}
+			return resp
+		}
+		ans, rerr := s.store.reportDone(*req.ReportDone, time.Now())
+		if rerr != nil {
+			resp.Error = rerr
+			return resp
+		}
+		resp.ReportDone = &ans
 	case TypeClaim:
 		if req.Claim == nil {
 			resp.Error = &Error{Code: CodeBadRequest, Message: "claim request has no \"claim\" field"}

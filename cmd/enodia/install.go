@@ -25,6 +25,8 @@ const (
 	// excludeLines are what install adds to .git/info/exclude when the
 	// file is not ignored yet, and exactly what uninstall removes.
 	excludeLines = "# enodia install claude-code: Claude Code's local settings stay out of git\n/.claude/settings.local.json\n"
+	// excludeMCPLines: the same for the .mcp.json files install writes.
+	excludeMCPLines = "# enodia install claude-code: Claude Code's MCP file for Enodia stays out of git\n/.mcp.json\n"
 	// writeTries bounds the retries when something else (Claude Code
 	// saving a permission rule) writes the file while install does.
 	writeTries = 3
@@ -84,6 +86,20 @@ func (c *cli) findLayout(ctx context.Context) (layout, error) {
 		}
 	}
 	return l, nil
+}
+
+// mcpTargets are the checkouts whose .mcp.json registers Enodia's MCP
+// server: every worktree's, since a linked worktree reads only its own,
+// but not Claude Code's subagent worktrees, which read the checkout's
+// they are nested in.
+func (l layout) mcpTargets() []string {
+	var dirs []string
+	for _, w := range l.wts {
+		if !w.Bare && !w.Prunable && !isSubagentWorktree(w.Path) {
+			dirs = append(dirs, w.Path)
+		}
+	}
+	return dirs
 }
 
 // isSubagentWorktree reports whether a worktree is one Claude Code made
@@ -152,7 +168,7 @@ func (c *cli) install(args []string) int {
 		fmt.Fprintln(c.stdout, "  coverage: sessions in every worktree of this repository read this file, including worktrees added later")
 	}
 
-	added, err := c.keepIgnored(ctx, l)
+	added, err := c.keepIgnored(ctx, l.repo.CommonDir, l.targets, settingsRel, excludeLines)
 	switch {
 	case err != nil:
 		fmt.Fprintf(c.stderr, "enodia install: %v\n", err)
@@ -160,6 +176,7 @@ func (c *cli) install(args []string) int {
 	case added != "":
 		fmt.Fprintf(c.stdout, "  git:      added %s to %s, so git ignores it\n", strings.TrimSpace(strings.Split(excludeLines, "\n")[1]), added)
 	}
+	mcpOK := c.installMCP(ctx, l, exe)
 	if isTemporary(exe) {
 		fmt.Fprintf(c.stdout, "warning: %s looks like a temporary build; the hooks stop working when it is removed.\n"+
 			"Build enodia (make build, or go install) and run install again from that binary.\n", exe)
@@ -169,7 +186,54 @@ func (c *cli) install(args []string) int {
 			fmt.Fprintln(c.stdout, "Start the daemon with enodia up; until then the hooks do nothing.")
 		}
 	}
+	if !mcpOK {
+		return 1
+	}
 	return 0
+}
+
+// installMCP registers Enodia's MCP server in every worktree's .mcp.json
+// and keeps the files out of git. A committed .mcp.json is left alone:
+// Enodia's entry would become a change to commit. It reports false if a
+// file could not be written.
+func (c *cli) installMCP(ctx context.Context, l layout, exe string) bool {
+	var wrote []string
+	ok := true
+	for _, dir := range l.mcpTargets() {
+		path := filepath.Join(dir, hooks.MCPFile)
+		if tracked, err := c.isTracked(ctx, dir, hooks.MCPFile); err != nil {
+			fmt.Fprintf(c.stderr, "enodia install: %v\n", err)
+			ok = false
+			continue
+		} else if tracked {
+			fmt.Fprintf(c.stdout, "  mcp:      %s is committed to git, so Enodia's MCP server was not added to it; to use the tools "+
+				"in that worktree, add to its \"mcpServers\": \"enodia\": {\"type\": \"stdio\", \"command\": %q, \"args\": [\"mcp\"]}\n", path, exe)
+			continue
+		}
+		if _, err := updateFile(path, func(old []byte, _ bool) ([]byte, bool, error) {
+			out, err := hooks.InstallMCP(old, exe)
+			return out, false, err
+		}); err != nil {
+			fmt.Fprintf(c.stderr, "enodia install: %s: %v\nNothing was changed in it; the hooks are installed, the MCP tools are not.\n", path, err)
+			ok = false
+			continue
+		}
+		wrote = append(wrote, dir)
+	}
+	if len(wrote) > 0 {
+		fmt.Fprintf(c.stdout, "  mcp:      Enodia's MCP server (%s %s; tools claim, who_owns, peers, report_done) in %s of %d %s.\n"+
+			"            A worktree added later needs enodia install claude-code again. Interactive sessions ask once to approve it.\n",
+			exe, strings.Join(hooks.MCPArgs, " "), hooks.MCPFile, len(wrote), plural(int64(len(wrote)), "worktree", "worktrees"))
+	}
+	added, err := c.keepIgnored(ctx, l.repo.CommonDir, wrote, hooks.MCPFile, excludeMCPLines)
+	switch {
+	case err != nil:
+		fmt.Fprintf(c.stderr, "enodia install: %v\n", err)
+		return false
+	case added != "":
+		fmt.Fprintf(c.stdout, "  git:      added /%s to %s, so git ignores it\n", hooks.MCPFile, added)
+	}
+	return ok
 }
 
 func (c *cli) uninstall(args []string) int {
@@ -210,6 +274,27 @@ func (c *cli) uninstall(args []string) int {
 		if changed {
 			removedAny = true
 			fmt.Fprintf(c.stdout, "enodia: removed %d Claude Code %s from %s\n", n, plural(int64(n), "hook", "hooks"), path)
+		}
+	}
+	for _, dir := range dirs {
+		path := filepath.Join(dir, hooks.MCPFile)
+		if tracked, err := c.isTracked(ctx, dir, hooks.MCPFile); err != nil || tracked {
+			continue // install never writes a committed one
+		}
+		changed, err := updateFile(path, func(old []byte, exists bool) ([]byte, bool, error) {
+			if !exists {
+				return nil, false, nil
+			}
+			out, removed, err := hooks.UninstallMCP(old, exe)
+			return out, removed && hooks.IsEmptyObject(out), err
+		})
+		if err != nil {
+			fmt.Fprintf(c.stderr, "enodia uninstall: %s: %v\nNothing was changed in it.\n", path, err)
+			return 1
+		}
+		if changed {
+			removedAny = true
+			fmt.Fprintf(c.stdout, "enodia: removed Enodia's MCP server from %s\n", path)
 		}
 	}
 	excluded, err := removeExclude(l.repo.CommonDir)
@@ -315,11 +400,11 @@ func updateOnce(path string, change func([]byte, bool) ([]byte, bool, error)) (b
 // keepIgnored makes sure git ignores each target's settings file, adding
 // excludeLines to the shared info/exclude (read by every worktree, never
 // committed) when one is not. It returns the exclude file if it wrote it.
-func (c *cli) keepIgnored(ctx context.Context, l layout) (string, error) {
-	exclude := filepath.Join(l.repo.CommonDir, "info", "exclude")
+func (c *cli) keepIgnored(ctx context.Context, commonDir string, dirs []string, rel, lines string) (string, error) {
+	exclude := filepath.Join(commonDir, "info", "exclude")
 	wrote := ""
-	for _, dir := range l.targets {
-		ignored, err := c.isIgnored(ctx, dir, settingsRel)
+	for _, dir := range dirs {
+		ignored, err := c.isIgnored(ctx, dir, rel)
 		if err != nil {
 			return "", err
 		}
@@ -328,23 +413,23 @@ func (c *cli) keepIgnored(ctx context.Context, l layout) (string, error) {
 		}
 		if wrote == "" {
 			if _, err := updateFile(exclude, func(old []byte, _ bool) ([]byte, bool, error) {
-				if bytes.Contains(old, []byte(excludeLines)) {
+				if bytes.Contains(old, []byte(lines)) {
 					return old, false, nil
 				}
 				if len(old) > 0 && old[len(old)-1] != '\n' {
 					old = append(old, '\n')
 				}
-				return append(old, excludeLines...), false, nil
+				return append(old, lines...), false, nil
 			}); err != nil {
 				return "", err
 			}
 			wrote = exclude
 		}
-		if ignored, err := c.isIgnored(ctx, dir, settingsRel); err != nil {
+		if ignored, err := c.isIgnored(ctx, dir, rel); err != nil {
 			return "", err
 		} else if !ignored {
 			return "", fmt.Errorf("%s is still not ignored after adding it to %s: a .gitignore in %s may un-ignore it (!)",
-				filepath.Join(dir, settingsRel), exclude, dir)
+				filepath.Join(dir, rel), exclude, dir)
 		}
 	}
 	return wrote, nil
@@ -358,7 +443,8 @@ func removeExclude(commonDir string) (string, error) {
 		if !exists {
 			return nil, false, nil
 		}
-		return bytes.ReplaceAll(old, []byte(excludeLines), nil), false, nil
+		out := bytes.ReplaceAll(old, []byte(excludeLines), nil)
+		return bytes.ReplaceAll(out, []byte(excludeMCPLines), nil), false, nil
 	})
 	if err != nil || !changed {
 		return "", err

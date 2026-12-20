@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,8 +109,103 @@ func (c *cli) doctor(args []string) int {
 	if running && hookCmd != nil {
 		c.checkHookRuns(r, l, paths, hookCmd)
 	}
+	c.checkMCP(ctx, r, l, running)
 	checkConfigLock(r, l.repo.CommonDir)
 	return exitOf(r)
+}
+
+// checkMCP checks that every worktree's .mcp.json registers Enodia's MCP
+// server for this binary, and runs it in each: the handshake, the four
+// tools, and a peers call, which answers when the daemon runs and fails
+// at once when it does not.
+func (c *cli) checkMCP(ctx context.Context, r *report, l layout, running bool) {
+	exe, _ := c.executable()
+	worked := 0
+	for _, dir := range l.mcpTargets() {
+		path := filepath.Join(dir, hooks.MCPFile)
+		if tracked, err := c.isTracked(ctx, dir, hooks.MCPFile); err == nil && tracked {
+			data, _ := os.ReadFile(path)
+			if st, _ := hooks.FindMCP(data, exe); !st.Found {
+				r.warn("%s is committed and does not register Enodia's MCP server: its tools are missing in %s", path, dir)
+				continue
+			}
+		}
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			r.fail("reading %s: %v", path, err)
+			continue
+		}
+		st, err := hooks.FindMCP(data, exe)
+		switch {
+		case err != nil:
+			r.fail("%s: %v", path, err)
+			continue
+		case !st.Found:
+			r.fail("Enodia's MCP server is not registered for %s (no entry in %s): run enodia install claude-code", dir, path)
+			continue
+		case !st.Current:
+			r.fail("%s registers Enodia's MCP server with %s, not this binary: run enodia install claude-code", path, st.Command)
+			continue
+		}
+		if msg := runMCP(st.Command, dir, running); msg != "" {
+			r.fail("Enodia's MCP server in %s: %s", dir, msg)
+			continue
+		}
+		worked++
+	}
+	if worked > 0 {
+		r.ok("Enodia's MCP server is registered and answers in every worktree (%d): claim, who_owns, peers, report_done", worked)
+	}
+}
+
+// mcpAnswer is the part of an MCP answer doctor reads.
+type mcpAnswer struct {
+	ID     int `json:"id"`
+	Result struct {
+		ProtocolVersion string                  `json:"protocolVersion"`
+		Tools           []struct{ Name string } `json:"tools"`
+		IsError         bool                    `json:"isError"`
+	} `json:"result"`
+	Error *struct{ Message string } `json:"error"`
+}
+
+// runMCP runs `command mcp` in dir as Claude Code would, and returns what
+// is wrong with it, or "".
+func runMCP(command, dir string, running bool) string {
+	in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"enodia-doctor","version":"0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"peers","arguments":{}}}
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	run := exec.CommandContext(ctx, command, hooks.MCPArgs...)
+	run.Dir, run.Stdin = dir, strings.NewReader(in)
+	out, err := run.Output()
+	if err != nil {
+		return fmt.Sprintf("it failed to run: %v", err)
+	}
+	var answers []mcpAnswer
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var a mcpAnswer
+		if err := dec.Decode(&a); err != nil {
+			return fmt.Sprintf("it answered something that is not JSON: %v", err)
+		}
+		answers = append(answers, a)
+	}
+	if len(answers) != 3 || answers[0].Result.ProtocolVersion == "" || len(answers[1].Result.Tools) != 4 {
+		return fmt.Sprintf("it did not complete the handshake and list its four tools (%d answers)", len(answers))
+	}
+	switch {
+	case answers[2].Error != nil:
+		return "peers failed: " + answers[2].Error.Message
+	case running && answers[2].Result.IsError:
+		return "peers failed although the daemon runs"
+	case !running && !answers[2].Result.IsError:
+		return "peers answered with no daemon running"
+	}
+	return ""
 }
 
 func exitOf(r *report) int {

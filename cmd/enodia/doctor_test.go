@@ -62,7 +62,8 @@ func TestDoctor(t *testing.T) {
 		"✓ Claude Code 2.1.353 (need 2.1.295+)",
 		"✗ Claude Code hooks are not installed in "+settings+": run enodia install claude-code",
 		"✓ the hook finds the daemon's socket from every worktree (3)",
-		"✗ no daemon is running for this repository: run enodia up")
+		"✗ no daemon is running for this repository: run enodia up",
+		"✗ Enodia's MCP server is not registered for "+r.Dir+" (no entry in "+filepath.Join(r.Dir, ".mcp.json")+"): run enodia install claude-code")
 
 	c, iout, ierr := testCLI(r)
 	c.exe = self
@@ -76,7 +77,8 @@ func TestDoctor(t *testing.T) {
 		"✓ Claude Code hooks installed in "+settings,
 		"✓ .claude/settings.local.json is ignored by git and reaches sessions in every worktree",
 		"✓ the daemon answers (pid ",
-		"✓ the installed hook reaches the daemon from every worktree (3)")
+		"✓ the installed hook reaches the daemon from every worktree (3)",
+		"✓ Enodia's MCP server is registered and answers in every worktree (3): claim, who_owns, peers, report_done")
 	if strings.Contains(out, "✗") {
 		t.Errorf("installed and up: a failure:\n%s", out)
 	}
@@ -143,6 +145,6 @@ func TestDoctor(t *testing.T) {
 	i := strings.Index(data, `"SubagentStart"`)
 	writeFile(t, settings, strings.TrimRight(data[:i], " \n,")+"\n  }\n}\n")
 	code, out = doctor(a)
-	expect("incomplete", code, out, 1, "✗ the hooks in "+settings+" are incomplete or out of date (SubagentStart, PostToolUse, SubagentStop, SessionEnd, 2 found)")
+	expect("incomplete", code, out, 1, "✗ the hooks in "+settings+" are incomplete or out of date (SubagentStart, PostToolUse, SubagentStop, SessionEnd, 3 found)")
 	_ = iout
 }
