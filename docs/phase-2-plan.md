@@ -232,6 +232,15 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - **Claude Code's own files stay out of snapshots:** nested worktrees under `.claude/worktrees/` (they showed up as added gitlinks in the spike), and the sandbox's placeholders (untracked, empty regular files with no write permission). They never reach Overlaps, claims or warnings.
 - **Hooks:** `SubagentStart`, `SubagentStop`, `SessionEnd`, and `PostToolUse` on `Agent` and on `Edit|Write|NotebookEdit`, sent as a new `agent_event` request.
 
+**As built** (differences from the text above, and what it leaves out):
+
+- **Marks come from `PostToolUse`.** The `PreToolUse` only records the edit as waiting, by `tool_use_id`; the mark is made when its `PostToolUse` arrives. So a blocked edit, which has none, leaves no mark.
+- **Edits made through Bash** are counted on the folder's worktree row in `enodia status` ("N changed files no hook saw made … in the folder of session X"), not given to siblings, since the reader may be their author. This needs the folder to be a watched worktree: in the main checkout on the base branch (not an agent) Bash edits stay invisible.
+- **Claims in a shared folder** still come from snapshots, so they belong to the folder's worktree agent, not to the subagent; hook marks make no first-change claims yet (the claims bullet above says they would).
+- **"When the file is committed"** needs git: the mark sweeper runs `rev-parse <HEAD>:<file>` on its own goroutine, after a snapshot, only for folders whose HEAD moved, and compares it with the file hashed in-process.
+- **Existing installs** lack the three new hooks: `enodia doctor` reports them as out of date until `enodia install claude-code` runs again.
+- **Live proof** (`make live`, `TestParallelSubagentsShareFolder`): one headless session, three parallel subagents (two sharing the main checkout, one `isolation: worktree`), the sandbox on. Where Claude Code's sandbox cannot start (a nested user namespace, as on the machine this was built on), the test plants the spike's 22 placeholders while the subagents work, and logs which it did.
+
 **Acceptance tests**
 
 - Two subagents of one session in one folder: when the second reads a file the first edited, it is warned, and the warning names the first; when the second creates a file next to one the first created, the notice lists the first's file.
