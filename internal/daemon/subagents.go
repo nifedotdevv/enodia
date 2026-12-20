@@ -110,12 +110,13 @@ type subagents struct {
 	// report_done releases only its own. In memory only.
 	claimedBy map[string]string
 	done      map[string]time.Time // report_done, by agent ID (worktree path or hookID)
+	reads     map[markKey]readMark // the version of each file each agent last read or wrote (reads.go)
 	swept     time.Time
 }
 
 func newSubagents() subagents {
 	return subagents{agents: map[string]*hookAgent{}, marks: map[markKey]*mark{}, pending: map[string]pendingEdit{},
-		mcp: map[string]mcpCall{}, claimedBy: map[string]string{}, done: map[string]time.Time{}}
+		mcp: map[string]mcpCall{}, claimedBy: map[string]string{}, done: map[string]time.Time{}, reads: map[markKey]readMark{}}
 }
 
 // folderOf returns the worktree holding path: the deepest of the main
@@ -327,7 +328,10 @@ func (s *store) agentEvent(req AgentEventRequest, now time.Time) AgentEvent {
 	}
 	head := ""
 	edit := req.Event == EventPostToolUse && isEditTool(req.Tool) && req.Path != ""
+	var written fileVersion
+	wrote := false
 	if edit {
+		written, wrote = statVersion(req.Path) // what the agent now knows the file holds
 		s.mu.RLock()
 		_, gitDir := s.folderOf(req.Path)
 		s.mu.RUnlock()
@@ -357,6 +361,9 @@ func (s *store) agentEvent(req AgentEventRequest, now time.Time) AgentEvent {
 			noted = true
 		case edit:
 			noted = s.confirmEdit(req, head, now)
+			if wrote {
+				s.noteRead(req.SessionID, req.AgentID, req.Path, written, now)
+			}
 		}
 	}
 	if noted {
@@ -439,6 +446,7 @@ func (s *store) endSession(session string) bool {
 			delete(s.sub.done, id)
 		}
 	}
+	s.dropReads(func(agent string) bool { return strings.HasPrefix(agent, prefix) })
 	s.mem.resetSession(session)
 	return found
 }
@@ -469,6 +477,7 @@ func (s *store) sweepSubagents(now time.Time) {
 					delete(s.sub.marks, k)
 				}
 			}
+			s.dropReads(func(agent string) bool { return agent == id })
 		}
 	}
 }

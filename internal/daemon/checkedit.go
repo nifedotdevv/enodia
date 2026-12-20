@@ -32,6 +32,13 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 		_, err := os.Lstat(req.Path)
 		creating = errors.Is(err, fs.ErrNotExist)
 	}
+	// The version a Read is about to see, or a Write is about to replace.
+	var cur *fileVersion
+	if req.Event == EventPreToolUse && req.SessionID != "" && req.Path != "" && (req.Tool == "Read" || req.Tool == "Write") {
+		if v, ok := statVersion(req.Path); ok {
+			cur = &v
+		}
+	}
 	if req.SessionID != "" || (req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact)) {
 		s.mu.Lock()
 		if req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact) {
@@ -39,6 +46,9 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 		}
 		s.noteHookAgent(req.SessionID, req.AgentID, req.AgentType, req.Cwd, now)
 		s.noteMCPCall(req, now)
+		if req.Tool == "Read" && cur != nil {
+			s.noteRead(req.SessionID, req.AgentID, req.Path, *cur, now)
+		}
 		s.sweepSubagents(now)
 		s.mu.Unlock()
 	}
