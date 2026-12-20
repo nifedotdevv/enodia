@@ -93,94 +93,24 @@ func TestSessionInBareWorktreeGetsWarning(t *testing.T) {
 // count a warning to B.
 func sessionGetsWarning(t *testing.T, r *gittest.Repo, installIn, a, b string) {
 	t.Helper()
-	claude, err := exec.LookPath("claude")
-	if err != nil {
-		t.Skip("claude is not on PATH")
-	}
 	if err := os.WriteFile(filepath.Join(a, "calc.go"), []byte(calcA), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(b, "calc.go"), []byte(calcB), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run, err := os.MkdirTemp("", "enodia-live-") // short: socket paths have a length limit
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(run) })
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "GIT_") || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "ENODIA_") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env, r.Vars()...)
-	env = append(env, "XDG_RUNTIME_DIR="+filepath.Join(run, "run"), "XDG_STATE_HOME="+filepath.Join(run, "state"))
-	enodia := func(args ...string) string {
-		t.Helper()
-		cmd := exec.Command(bin, args...)
-		cmd.Dir, cmd.Env = installIn, env
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("enodia %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return string(out)
-	}
-	t.Log(enodia("install", "claude-code"))
-	enodia("up")
-	t.Cleanup(func() { enodia("down") })
-	status := func() daemon.Status {
-		var st daemon.Status
-		cmd := exec.Command(bin, "status", "--json")
-		cmd.Dir, cmd.Env = installIn, env
-		out, _ := cmd.Output()
-		json.Unmarshal(out, &st)
-		return st
-	}
-	for deadline := time.Now().Add(10 * time.Second); len(status().Conflicts) != 1; time.Sleep(50 * time.Millisecond) {
+	l := newLive(t, r, installIn)
+	for deadline := time.Now().Add(10 * time.Second); len(l.status().Conflicts) != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("no conflict within 10 s")
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, claude, "-p",
+	res := l.claude(b, 3*time.Minute, // started directly inside B's worktree
 		"Use the Read tool to read calc.go. Then quote, word for word, every message from Enodia you were given in this session, "+
 			"or write NONE if there were none. Do not change any file.",
-		"--setting-sources", "project,local", "--allowedTools", "Read", "--model", "haiku", "--output-format", "json")
-	// The real HOME, for Claude Code's sign-in only: --setting-sources
-	// keeps ~/.claude's settings out, and git stays on the isolated config
-	// (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM) whatever HOME is.
-	var claudeEnv []string
-	for _, kv := range env {
-		if k, _, _ := strings.Cut(kv, "="); k != "HOME" && k != "XDG_CONFIG_HOME" {
-			claudeEnv = append(claudeEnv, kv)
-		}
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	claudeEnv = append(claudeEnv, "HOME="+home)
-	cmd.Dir, cmd.Env = b, claudeEnv // started directly inside B's worktree
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	start := time.Now()
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("claude: %v\n%s\n%s", err, out.String(), errOut.String())
-	}
-	var res struct {
-		Result string `json:"result"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
-		t.Fatalf("claude output: %v\n%s", err, out.String())
-	}
-	t.Logf("Claude Code session in %s (%s):\n%s", b, time.Since(start).Round(time.Second), res.Result)
-
-	st := status()
+		"Read")
+	st := l.status()
 	var counters daemon.Counters
 	for _, ag := range st.Agents {
 		if ag.Name == "feat/b" {
@@ -195,7 +125,123 @@ func sessionGetsWarning(t *testing.T, r *gittest.Repo, installIn, a, b string) {
 	if counters.Warnings == 0 {
 		t.Errorf("no warning was sent to the session in B's worktree (hook calls: %d)", calls)
 	}
-	if !strings.Contains(res.Result, "conflict with feat/a") {
-		t.Errorf("the session in B's worktree does not report Enodia's conflict warning:\n%s", res.Result)
+	if !strings.Contains(res, "conflict with feat/a") {
+		t.Errorf("the session in B's worktree does not report Enodia's conflict warning:\n%s", res)
 	}
+}
+
+// live is a temp repository with Enodia installed and its daemon up, and
+// the environment for Claude Code sessions in it.
+type live struct {
+	t                   *testing.T
+	dir                 string // where enodia runs
+	env, claudeEnv      []string
+	claudePath, logGlob string
+}
+
+// newLive runs `enodia install claude-code` in dir and `enodia up`, with
+// private socket and state folders; the daemon is stopped at cleanup.
+func newLive(t *testing.T, r *gittest.Repo, dir string) *live {
+	t.Helper()
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("claude is not on PATH")
+	}
+	run, err := os.MkdirTemp("", "enodia-live-") // short: socket paths have a length limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(run) })
+	l := &live{t: t, dir: dir, claudePath: claude, logGlob: filepath.Join(run, "state", "enodia", "*", "daemon.log")}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "CLAUDE") || strings.HasPrefix(k, "GIT_") || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "ENODIA_") {
+			continue
+		}
+		l.env = append(l.env, kv)
+	}
+	l.env = append(l.env, r.Vars()...)
+	l.env = append(l.env, "XDG_RUNTIME_DIR="+filepath.Join(run, "run"), "XDG_STATE_HOME="+filepath.Join(run, "state"))
+	// The real HOME, for Claude Code's sign-in only: --setting-sources
+	// keeps ~/.claude's settings out, and git stays on the isolated config
+	// (GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM) whatever HOME is.
+	for _, kv := range l.env {
+		if k, _, _ := strings.Cut(kv, "="); k != "HOME" && k != "XDG_CONFIG_HOME" {
+			l.claudeEnv = append(l.claudeEnv, kv)
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.claudeEnv = append(l.claudeEnv, "HOME="+home)
+
+	t.Log(l.enodia("install", "claude-code"))
+	l.enodia("up")
+	t.Cleanup(func() { l.enodia("down") })
+	return l
+}
+
+func (l *live) enodia(args ...string) string {
+	l.t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir, cmd.Env = l.dir, l.env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		l.t.Fatalf("enodia %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func (l *live) status() daemon.Status {
+	var st daemon.Status
+	cmd := exec.Command(bin, "status", "--json")
+	cmd.Dir, cmd.Env = l.dir, l.env
+	out, _ := cmd.Output()
+	json.Unmarshal(out, &st)
+	return st
+}
+
+func (l *live) statusText() string {
+	cmd := exec.Command(bin, "status")
+	cmd.Dir, cmd.Env = l.dir, l.env
+	out, _ := cmd.Output()
+	return string(out)
+}
+
+// daemonLog is the daemon's log so far.
+func (l *live) daemonLog() string {
+	files, _ := filepath.Glob(l.logGlob)
+	var b strings.Builder
+	for _, f := range files {
+		data, _ := os.ReadFile(f)
+		b.Write(data)
+	}
+	return b.String()
+}
+
+// claude runs one headless session in dir with project settings only,
+// Haiku, and only the tools in allowed, and returns its result.
+func (l *live) claude(dir string, timeout time.Duration, prompt string, allowed ...string) string {
+	l.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, l.claudePath, "-p", prompt,
+		"--setting-sources", "project,local", "--allowedTools", strings.Join(allowed, " "), "--model", "haiku", "--output-format", "json")
+	cmd.Dir, cmd.Env = dir, l.claudeEnv
+	cmd.Stdin = strings.NewReader("")
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	start := time.Now()
+	if err := cmd.Run(); err != nil {
+		l.t.Fatalf("claude: %v\n%s\n%s", err, out.String(), errOut.String())
+	}
+	var res struct {
+		Result string `json:"result"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		l.t.Fatalf("claude output: %v\n%s", err, out.String())
+	}
+	l.t.Logf("Claude Code session in %s (%s):\n%s", dir, time.Since(start).Round(time.Second), res.Result)
+	return res.Result
 }

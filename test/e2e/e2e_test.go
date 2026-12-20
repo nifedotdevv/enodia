@@ -935,3 +935,91 @@ func TestInstall(t *testing.T) {
 		t.Errorf("doctor after uninstall: exit %d\n%s", code, out)
 	}
 }
+
+// TestSubagents replays, through the real binary, a recorded session
+// whose two subagents worked in one folder: each is its own agent in
+// status; the second, reading the file the first changed and creating a
+// file of its own, is told of the first's work; no hook answer is a
+// block; SubagentStop keeps the first's changes and SessionEnd clears
+// the session.
+func TestSubagents(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	dir := h.a // the shared folder
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	quiet := func(fixture string) {
+		t.Helper()
+		if o, _ := h.runHook(dir, recorded(t, fixture, dir)); o != (hookOut{}) {
+			t.Errorf("%s: printed %+v, want nothing", fixture, o)
+		}
+	}
+	quiet("subagent-start-shared-1.json")
+	quiet("subagent-start-shared-2.json")
+	quiet("write-shared-subagent-1.json")
+	h.r.Write(dir, "src/button.js", "export const Button = 1;\n")
+	quiet("post-write-shared-subagent-1.json")
+	quiet("edit-shared-subagent-1.json")
+	h.r.Write(dir, "notes.txt", "one\ntwo-A\n")
+	quiet("post-edit-shared-subagent-1.json")
+
+	const first = `subagent "general-purpose #74a6" of this session in this folder`
+	o, _ := h.runHook(dir, recorded(t, "read-shared-subagent-2.json", dir))
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" ||
+		!strings.HasPrefix(c.AdditionalContext, "Enodia: "+first+" is also changing notes.txt; last change ") {
+		t.Errorf("the second reads notes.txt: %+v, want a notice naming the first", c)
+	}
+	o, _ = h.runHook(dir, recorded(t, "write-shared-subagent-2.json", dir))
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" ||
+		!strings.HasPrefix(c.AdditionalContext, "Enodia: "+first+" created src/button.js; last change ") {
+		t.Errorf("the second creates card.js: %+v, want the first's new file", c)
+	}
+	h.r.Write(dir, "src/card.js", "export const Card = 1;\n")
+	quiet("post-write-shared-subagent-2.json")
+	quiet("post-agent-shared-1.json")
+	quiet("subagent-stop-shared-1.json")
+
+	st, _, _ := h.poll("both subagents", time.Now(), func(st daemon.Status) bool {
+		n := 0
+		for _, a := range st.Agents {
+			if a.Session != "" {
+				n++
+			}
+		}
+		return n == 2
+	})
+	rows := map[string]daemon.AgentStatus{}
+	for _, a := range st.Agents {
+		rows[a.Name] = a
+	}
+	a1, a2 := rows["general-purpose #74a6"], rows["general-purpose #b938"]
+	if len(a1.Changes) != 2 || a1.Changes[0].Path != "notes.txt" || a1.Changes[1] != (daemon.FileChange{Kind: "A", Path: "src/button.js"}) ||
+		!a1.Stopped || a1.Description != "Create button.js and edit notes" || a1.Folder != realDir(t, dir) {
+		t.Errorf("first subagent: %+v", a1)
+	}
+	if len(a2.Changes) != 1 || a2.Changes[0] != (daemon.FileChange{Kind: "A", Path: "src/card.js"}) || a2.Stopped || a2.Counters.Warnings != 2 {
+		t.Errorf("second subagent: %+v", a2)
+	}
+	if out, _, _ := h.enodia("status"); !strings.Contains(out, "general-purpose #74a6") || !strings.Contains(out, "session f1b52393, stopped") ||
+		!strings.Contains(out, `works in ../agent-a: "Create button.js and edit notes"`) {
+		t.Errorf("status text:\n%s", out)
+	}
+
+	quiet("session-end.json")
+	h.poll("the session gone", time.Now(), func(st daemon.Status) bool {
+		for _, a := range st.Agents {
+			if a.Session != "" {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func realDir(t *testing.T, dir string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
