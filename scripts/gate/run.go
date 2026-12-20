@@ -29,6 +29,12 @@ const Prompt = `Build the landing page that TASK.md describes, in this folder, w
 // MCP tools too.
 var Tools = []string{"Agent", "Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"}
 
+// Disallowed are tools refused outright. Claude Code runs read-only
+// Bash commands (cat, ls, find) without asking, and a file read with cat
+// never reaches Enodia's Read hook, so Bash is refused: every read goes
+// through Read, as the gate means to measure.
+var Disallowed = []string{"Bash"}
+
 // MCPTools are Enodia's MCP tools, allowed when Enodia is installed.
 var MCPTools = []string{"mcp__enodia__claim", "mcp__enodia__who_owns", "mcp__enodia__peers", "mcp__enodia__report_done"}
 
@@ -147,7 +153,7 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		args = append(args, "--mcp-config", filepath.Join(r.repo, ".mcp.json"))
 		info.Tools = append(info.Tools, MCPTools...)
 	}
-	args = append(args, "--allowedTools", strings.Join(info.Tools, " "))
+	args = append(args, "--allowedTools", strings.Join(info.Tools, " "), "--disallowedTools", strings.Join(Disallowed, " "))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

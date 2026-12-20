@@ -8,8 +8,8 @@
 //	                   one session, with Enodia unless -without, kept in OUT
 //
 // A run uses project settings only (--setting-sources project,local), no
-// MCP server but Enodia's (--strict-mcp-config), and only the tools in
-// Tools: no Bash.
+// MCP server but Enodia's (--strict-mcp-config), only the tools in Tools,
+// and never Bash (Disallowed).
 package main
 
 import (
