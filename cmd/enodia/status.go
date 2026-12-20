@@ -103,6 +103,9 @@ func printStatus(w io.Writer, st daemon.Status, now time.Time) {
 				}
 				fmt.Fprintln(w, line)
 			}
+			if a.Done != nil {
+				fmt.Fprintf(w, "  - %s reported done at %s\n", clean(a.Name), when(*a.Done, now))
+			}
 			if a.Unattributed > 0 {
 				sessions := make([]string, len(a.Sessions))
 				for i, s := range a.Sessions {

@@ -36,6 +36,7 @@ type Entry struct{ Event, Matcher string }
 // Entries are the hooks `enodia install claude-code` adds.
 var Entries = []Entry{
 	{"PreToolUse", "Read|Edit|Write|NotebookEdit"},
+	{"PreToolUse", "mcp__enodia__.*"}, // an MCP call starting: who makes it (the server is told only its tool use ID)
 	{"SessionStart", ""},
 	{"SubagentStart", ""},
 	{"PostToolUse", "Agent|Edit|Write|NotebookEdit"}, // a launch, or an edit that ran: agent_event
@@ -87,11 +88,7 @@ func group(e Entry, exe string) obj {
 // (an older install, another binary) has them replaced.
 func InstallSettings(data []byte, exe string) ([]byte, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
-		hooks := obj{}
-		for _, e := range Entries {
-			hooks = append(hooks, kv{e.Event, []any{group(e, exe)}})
-		}
-		return []byte(render(obj{{"hooks", hooks}}, 0, defaultStyle) + "\n"), nil
+		return []byte(render(obj{{"hooks", hooksObject(exe)}}, 0, defaultStyle) + "\n"), nil
 	}
 	found, err := FindInstalled(data, exe)
 	if err != nil {
@@ -110,11 +107,7 @@ func InstallSettings(data []byte, exe string) ([]byte, error) {
 		}
 		hi := root.member("hooks")
 		if hi < 0 {
-			hooks := obj{}
-			for _, e := range Entries {
-				hooks = append(hooks, kv{e.Event, []any{group(e, exe)}})
-			}
-			return st.apply(data, st.insertMember(data, root, 0, "hooks", hooks)), nil
+			return st.apply(data, st.insertMember(data, root, 0, "hooks", hooksObject(exe))), nil
 		}
 		h := root.kids[hi]
 		if h.kind != '{' {
@@ -131,6 +124,21 @@ func InstallSettings(data []byte, exe string) ([]byte, error) {
 		data = st.apply(data, ed)
 	}
 	return data, nil
+}
+
+// hooksObject is a new "hooks" object with every entry: one key per
+// event, its groups in Entries order.
+func hooksObject(exe string) obj {
+	hooks := obj{}
+	for _, e := range Entries {
+		i := slices.IndexFunc(hooks, func(m kv) bool { return m.k == e.Event })
+		if i < 0 {
+			hooks = append(hooks, kv{e.Event, []any{group(e, exe)}})
+			continue
+		}
+		hooks[i].v = append(hooks[i].v.([]any), group(e, exe))
+	}
+	return hooks
 }
 
 // upToDate reports whether found is exactly what InstallSettings writes.

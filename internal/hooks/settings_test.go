@@ -210,6 +210,21 @@ func TestInstallSettingsText(t *testing.T) {
             "onFailure": "continue"
           }
         ]
+      },
+      {
+        "matcher": "mcp__enodia__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/user/go/bin/enodia",
+            "args": [
+              "hook",
+              "claude-code"
+            ],
+            "timeout": 1,
+            "onFailure": "continue"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -351,7 +366,7 @@ func TestUninstallSettingsKeepsOthers(t *testing.T) {
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|NotebookEdit",
+        "matcher": "mcp__enodia__.*",
         "hooks": [
           {
             "type": "command",

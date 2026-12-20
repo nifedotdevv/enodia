@@ -360,7 +360,7 @@ func TestPrintStatusSubagents(t *testing.T) {
 				Sessions: []string{"c56bd543-eec5-4d50"}, Unattributed: 1},
 			{ID: "session:c56bd543-eec5-4d50/a00f06ba2da9374a6", Name: "general-purpose #74a6", ChangedFiles: 2, LastChange: &at,
 				Session: "c56bd543-eec5-4d50", Subagent: "a00f06ba2da9374a6", Type: "general-purpose",
-				Description: "Create the button", Folder: "/src/app", Stopped: true},
+				Description: "Create the button", Folder: "/src/app", Stopped: true, Done: &at},
 		},
 		Overlaps: []daemon.OverlapStatus{{File: "notes.txt", Agents: []daemon.AgentRef{
 			{ID: "session:c56bd543-eec5-4d50/a00f06ba2da9374a6", Name: "general-purpose #74a6"},
@@ -375,6 +375,7 @@ func TestPrintStatusSubagents(t *testing.T) {
 		"  - work: 1 changed file no hook saw made (Bash, or by hand), in the folder of session c56bd543\n",
 		"  notes.txt  general-purpose #74a6, general-purpose #b938\n",
 		"\nConflicts: none\n", // one folder: nothing to merge, so nothing waits on a check
+		"  - general-purpose #74a6 reported done at 15:09:00 (1m ago)\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status lacks %q:\n%s", want, out.String())
