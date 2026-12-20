@@ -126,7 +126,7 @@ func TestInstallClaudeCode(t *testing.T) {
 	}
 	for _, want := range []string{
 		"installed Claude Code hooks in " + settings,
-		"PreToolUse (Read|Edit|Write|NotebookEdit), PreToolUse (mcp__enodia__.*), SessionStart, SubagentStart",
+		"PreToolUse (Read|Edit|Write|NotebookEdit|Bash), PreToolUse (mcp__enodia__.*), SessionStart, SubagentStart",
 		"Enodia's MCP server (/opt/enodia/bin/enodia mcp; tools claim, who_owns, peers, report_done) in .mcp.json of 2 worktrees.",
 		"added /.mcp.json to " + exclude,
 		"run:      /opt/enodia/bin/enodia hook claude-code",

@@ -35,8 +35,8 @@ type Entry struct{ Event, Matcher string }
 
 // Entries are the hooks `enodia install claude-code` adds.
 var Entries = []Entry{
-	{"PreToolUse", "Read|Edit|Write|NotebookEdit"},
-	{"PreToolUse", "mcp__enodia__.*"}, // an MCP call starting: who makes it (the server is told only its tool use ID)
+	{"PreToolUse", "Read|Edit|Write|NotebookEdit|Bash"}, // Bash: the files a read command reads (BashReads)
+	{"PreToolUse", "mcp__enodia__.*"},                   // an MCP call starting: who makes it (the server is told only its tool use ID)
 	{"SessionStart", ""},
 	{"SubagentStart", ""},
 	{"PostToolUse", "Agent|Edit|Write|NotebookEdit"}, // a launch, or an edit that ran: agent_event
