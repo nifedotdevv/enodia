@@ -491,8 +491,8 @@ func (s *server) handle(line []byte) Response {
 			resp.Error = &Error{Code: CodeBadRequest, Message: "check_edit request has no \"check_edit\" field"}
 			return resp
 		}
-		ans, rec := s.store.checkEdit(*req.CheckEdit, time.Now())
-		if rec != nil {
+		ans, recs := s.store.checkEditOrReads(*req.CheckEdit, time.Now())
+		for _, rec := range recs {
 			s.log.Print(rec)
 		}
 		resp.CheckEdit = &ans

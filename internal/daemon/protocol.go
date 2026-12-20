@@ -174,11 +174,15 @@ type CheckEditRequest struct {
 	AgentType string `json:"agent_type,omitempty"`
 	Cwd       string `json:"cwd"`
 	Path      string `json:"path,omitempty"` // empty for a tool with no file
+	// Reads: for a PreToolUse on Bash, the files its command reads, as
+	// far as the hook can tell (absolute); never the command itself. Each
+	// is answered as a Read, and Bash is never blocked.
+	Reads []string `json:"reads,omitempty"`
 }
 
 // Hook events the daemon decides on, as Claude Code names them.
 const (
-	EventPreToolUse    = "PreToolUse"    // Read, Edit, Write, NotebookEdit: warn, or block an edit
+	EventPreToolUse    = "PreToolUse"    // Read, Edit, Write, NotebookEdit: warn, or block an edit; Bash: warn about the files it reads
 	EventSessionStart  = "SessionStart"  // a roster of other agents' files; clear and compact also reset what the session was told
 	EventSubagentStart = "SubagentStart" // a roster for the new subagent
 )

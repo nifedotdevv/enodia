@@ -155,3 +155,52 @@ func TestUnreadWriteEnforce(t *testing.T) {
 		})
 	}
 }
+
+// TestBashReads: a Bash command's reads are answered as Reads. A file a
+// sibling changed is warned about (once), folders and missing files are
+// left out, the command is never blocked, and a file read through Bash
+// counts as read, so writing it is not blocked as unread.
+func TestBashReads(t *testing.T) {
+	r := daemonRepo(t)
+	dir := realPath(t, r.AddWorktree("shared", "feat/shared"))
+	d := startDaemon(t, r, testPaths(t), nil)
+	d.waitStatus(5*time.Second, "ready", func(st Status) bool { return st.Ready })
+	const s, hero, pricing = "sess", "a00000000000b0b1", "a00000000000c0c2"
+	edit(t, d, s, hero, "Write", "t1", dir, "src/Button.js", "export function Button() {}\n")
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("quiet\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	bash := func(reads ...string) CheckEdit {
+		t.Helper()
+		c := d.client()
+		defer c.Close()
+		var abs []string
+		for _, f := range reads {
+			abs = append(abs, filepath.Join(dir, f))
+		}
+		ans, err := c.CheckEdit(CheckEditRequest{Harness: "claude-code", Event: EventPreToolUse, Tool: "Bash", ToolUseID: "b1",
+			SessionID: s, AgentID: pricing, AgentType: "general-purpose", Cwd: dir, Reads: abs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ans
+	}
+	if ans := bash("src", "missing.js"); ans.Decision != "" || len(ans.Facts) != 0 {
+		t.Errorf("a folder and a missing file: %+v", ans)
+	}
+	ans := bash("notes.md", "src/Button.js")
+	if ans.Decision != DecisionWarn || len(ans.Facts) != 1 || ans.Facts[0].Kind != FactCreated || ans.Facts[0].File != "src/Button.js" ||
+		ans.Facts[0].Agent.Subagent != hero {
+		t.Fatalf("pricing cats the Button: %+v", ans)
+	}
+	if ans := bash("src/Button.js"); ans.Decision != "" {
+		t.Errorf("again: %+v, want nothing (told)", ans)
+	}
+	if ans := hookCall(t, d, s, pricing, "Write", "t2", dir, "src/Button.js"); ans.Decision == DecisionBlock {
+		t.Errorf("pricing writes the Button it read through Bash: %+v", ans)
+	}
+	if !strings.Contains(d.logs.String(), `PreToolUse Bash read "src/Button.js": created "general-purpose #b0b1" A "src/Button.js": current -> warn`) {
+		t.Errorf("the daemon log has no Bash read line:\n%s", d.logs.String())
+	}
+}

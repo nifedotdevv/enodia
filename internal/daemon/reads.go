@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -94,4 +95,53 @@ func (s *store) unreadCandidate(req CheckEditRequest, file string, cur fileVersi
 	f := Fact{Kind: FactUnread, File: file, Agent: h.ref(), Change: markChange(latest.kind), At: &at,
 		ThisSession: h.session == req.SessionID, InFolder: true, NeverRead: !read}
 	return &candidate{fact: f, key: factKey{FactUnread, latest.agent, file + "\x00" + at.Format(time.RFC3339Nano)}}
+}
+
+// maxReads is the most files of one Bash command the daemon looks at.
+const maxReads = 8
+
+// checkEditOrReads answers a check_edit: a PreToolUse on Bash whose
+// command reads files as a Read of each (regular files only, at most
+// maxReads), their facts together, never a block; anything else as
+// checkEdit does. It returns the daemon log's lines.
+func (s *store) checkEditOrReads(req CheckEditRequest, now time.Time) (CheckEdit, []*decisionLog) {
+	var files []string
+	if req.Event == EventPreToolUse && req.Tool == "Bash" {
+		for _, p := range req.Reads {
+			if len(files) == maxReads {
+				break
+			}
+			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && filepath.IsAbs(p) {
+				files = append(files, p)
+			}
+		}
+	}
+	if len(files) == 0 {
+		req.Reads = nil
+		ans, rec := s.checkEdit(req, now)
+		if rec == nil {
+			return ans, nil
+		}
+		return ans, []*decisionLog{rec}
+	}
+	var ans CheckEdit
+	var recs []*decisionLog
+	for i, p := range files {
+		r := req
+		r.Tool, r.Path, r.Reads, r.ToolUseID = "Read", p, nil, ""
+		a, rec := s.checkEdit(r, now)
+		if rec != nil {
+			rec.tool = "Bash read"
+			recs = append(recs, rec)
+		}
+		if i == 0 {
+			ans = a
+			ans.Facts, ans.Decision = nil, ""
+		}
+		ans.Facts = append(ans.Facts, a.Facts...)
+		if a.Decision == DecisionWarn {
+			ans.Decision = DecisionWarn
+		}
+	}
+	return ans, recs
 }
