@@ -90,6 +90,40 @@ func TestBlockText(t *testing.T) {
 	}
 }
 
+// TestUnreadBlockText: a Write over a sibling's change the writer hasn't
+// read is blocked with who changed the file and what to do; the sibling's
+// own change to the file is not said twice, other facts are.
+func TestUnreadBlockText(t *testing.T) {
+	hero := daemon.AgentRef{ID: "session:s1/a1", Name: "general-purpose #2392", Session: "s1", Subagent: "a1", Type: "general-purpose"}
+	unread := daemon.Fact{Kind: daemon.FactUnread, File: "src/components/Button.js", Agent: hero, Change: "A", At: at(6 * time.Second),
+		ThisSession: true, InFolder: true, NeverRead: true}
+	created := daemon.Fact{Kind: daemon.FactCreated, File: unread.File, Agent: hero, Change: "A", At: unread.At, ThisSession: true, InFolder: true}
+	want := `Enodia blocked this write once: subagent "general-purpose #2392" of this session in this folder created src/components/Button.js, which you have not read; last change 6 s ago. Read the file first, then write it again; retrying the write will go through.`
+	if got := BlockText([]daemon.Fact{unread, created}, false, now); got != want {
+		t.Errorf("once:\n got  %q\n want %q", got, want)
+	}
+	since := unread
+	since.NeverRead, since.Change = false, "M"
+	want = `Enodia blocked this write: subagent "general-purpose #2392" of this session in this folder changed src/components/Button.js since you last read it; last change 6 s ago. Read the file first: writes that replace it are blocked until you have read it (enodia.enforce=strict).`
+	if got := BlockText([]daemon.Fact{since}, true, now); got != want {
+		t.Errorf("strict:\n got  %q\n want %q", got, want)
+	}
+	want = "Enodia blocked this write once: subagent \"general-purpose #2392\" of this session in this folder created src/components/Button.js, which you have not read; last change 6 s ago.\n" +
+		"Enodia: api/invoice.go is claimed by feat/payments (explicit claim, 10:42).\n" +
+		"Read the file first, then write it again; retrying the write will go through."
+	claim := daemon.Fact{Kind: daemon.FactClaimed, File: "api/invoice.go", Agent: payments, Claim: daemon.ClaimExplicit, At: at(2 * time.Minute)}
+	if got := BlockText([]daemon.Fact{unread, claim}, false, now); got != want {
+		t.Errorf("with another fact:\n got  %q\n want %q", got, want)
+	}
+	out := Output(daemon.EventPreToolUse, daemon.CheckEdit{Decision: daemon.DecisionBlock, Facts: []daemon.Fact{unread}}, now)
+	if !strings.Contains(string(out), `"permissionDecision":"deny"`) || !strings.Contains(string(out), "which you have not read") {
+		t.Errorf("hook output: %s", out)
+	}
+	if got := WarningText([]daemon.Fact{since}, now); !strings.HasPrefix(got, "Enodia: subagent") || !strings.Contains(got, "since you last read it") {
+		t.Errorf("as a line: %q", got)
+	}
+}
+
 // TestTextEscaped: names and paths with newlines, quotes or instructions
 // come out quoted, escaped and capped: they cannot add a line or read as
 // Enodia's own words.

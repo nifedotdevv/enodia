@@ -56,7 +56,7 @@ func Output(event string, ans daemon.CheckEdit, now time.Time) []byte {
 		out = hookSpecific{HookEventName: event, AdditionalContext: RosterText(ans.Roster, now)}
 	case ans.Decision == daemon.DecisionWarn && event == daemon.EventPreToolUse && len(ans.Facts) > 0:
 		out = hookSpecific{HookEventName: event, AdditionalContext: WarningText(ans.Facts, now)}
-	case ans.Decision == daemon.DecisionBlock && event == daemon.EventPreToolUse && hasConflict(ans.Facts):
+	case ans.Decision == daemon.DecisionBlock && event == daemon.EventPreToolUse && (hasConflict(ans.Facts) || hasUnread(ans.Facts)):
 		out = hookSpecific{HookEventName: event, PermissionDecision: "deny",
 			PermissionDecisionReason: BlockText(ans.Facts, ans.Enforce == "strict", now)}
 	default:
@@ -67,6 +67,15 @@ func Output(event string, ans daemon.CheckEdit, now time.Time) []byte {
 		return nil
 	}
 	return append(data, '\n')
+}
+
+func hasUnread(facts []daemon.Fact) bool {
+	for _, f := range facts {
+		if f.Kind == daemon.FactUnread {
+			return true
+		}
+	}
+	return false
 }
 
 func hasConflict(facts []daemon.Fact) bool {
@@ -96,6 +105,13 @@ func BlockText(facts []daemon.Fact, strict bool, now time.Time) string {
 			others = append(others, f)
 		}
 	}
+	if len(conflicts) == 0 {
+		for _, f := range others {
+			if f.Kind == daemon.FactUnread {
+				return unreadBlockText(f, others, strict, now)
+			}
+		}
+	}
 	file := ""
 	if len(conflicts) > 0 {
 		file = conflicts[0].File
@@ -120,6 +136,45 @@ func BlockText(facts []daemon.Fact, strict bool, now time.Time) string {
 		return first + " " + next
 	}
 	return first + "\n" + strings.Join(lines, "\n") + "\n" + next
+}
+
+// unreadBlockText is the reason for blocking a Write over a sibling's
+// change the writer hasn't read: who changed the file, then any other
+// facts (less the sibling's own change to it, said already), then what
+// to do.
+func unreadBlockText(u daemon.Fact, facts []daemon.Fact, strict bool, now time.Time) string {
+	first := "Enodia blocked this write once: "
+	next := "Read the file first, then write it again; retrying the write will go through."
+	if strict {
+		first = "Enodia blocked this write: "
+		next = "Read the file first: writes that replace it are blocked until you have read it (enodia.enforce=strict)."
+	}
+	first += unreadLine(u, now)
+	var others []daemon.Fact
+	for _, f := range facts {
+		same := f.Agent.ID == u.Agent.ID && f.File == u.File
+		if f.Kind != daemon.FactUnread && !(same && (f.Kind == daemon.FactChanging || f.Kind == daemon.FactCreated)) {
+			others = append(others, f)
+		}
+	}
+	lines := capLines(factLines(others, now), others)
+	if len(lines) == 0 {
+		return first + " " + next
+	}
+	return first + "\n" + strings.Join(lines, "\n") + "\n" + next
+}
+
+// unreadLine says who changed a file since the reader last read it.
+func unreadLine(f daemon.Fact, now time.Time) string {
+	verb := "changed"
+	if f.Change == "A" {
+		verb = "created"
+	}
+	since := " since you last read it"
+	if f.NeverRead {
+		since = ", which you have not read"
+	}
+	return who(f) + " " + verb + " " + path(f.File) + since + lastChange(f.At, now) + "."
 }
 
 // conflictWith names the other side of a conflict and its type.
@@ -156,6 +211,8 @@ func factLines(facts []daemon.Fact, now time.Time) []string {
 			line = "Enodia: " + who(f) + " " + verb + " " + path(f.File) + lastChange(f.At, now) + "."
 		case daemon.FactCreated:
 			line = "Enodia: " + who(f) + " created " + path(f.File) + lastChange(f.At, now) + "."
+		case daemon.FactUnread:
+			line = "Enodia: " + unreadLine(f, now)
 		case daemon.FactClaimed:
 			if f.Claim == daemon.ClaimFirstChange && changing[f.Agent.ID+"\x00"+f.File] {
 				continue
