@@ -814,3 +814,124 @@ func TestWarnings(t *testing.T) {
 		t.Errorf("clean overlap, second edit: %+v, want nothing", o)
 	}
 }
+
+// TestInstall: `enodia install claude-code`, run in a linked worktree,
+// merges the hooks into the main checkout's settings.local.json next to
+// the user's own. Each hook, run exactly as the file says (command, args,
+// in another worktree, with no git on PATH), reaches the daemon: a Read
+// there is warned about the conflict, and a session starting there gets a
+// roster. doctor reports everything working; uninstall gives back the
+// user's file byte for byte, and doctor then says the hooks are gone.
+func TestInstall(t *testing.T) {
+	h := newHarness(t)
+	const own = "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(make test:*)\"\n    ]\n  },\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"/home/user/bin/audit-bash\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+	settings := filepath.Join(h.r.Dir, ".claude", "settings.local.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// doctor reads Claude Code's version; no test runs Claude Code itself.
+	fake := t.TempDir()
+	os.WriteFile(filepath.Join(fake, "claude"), []byte("#!/bin/sh\necho '2.1.353 (Claude Code)'\n"), 0o755)
+	for i, kv := range h.env {
+		if strings.HasPrefix(kv, "PATH=") {
+			h.env[i] = "PATH=" + fake + string(os.PathListSeparator) + strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+
+	out, errOut, code := h.enodiaIn(h.b, "install", "claude-code")
+	if code != 0 || !strings.Contains(out, "installed Claude Code hooks in "+settings) {
+		t.Fatalf("install in a worktree: exit %d\n%s%s", code, out, errOut)
+	}
+	t.Logf("enodia install claude-code:\n%s", out)
+	if _, err := os.Stat(filepath.Join(h.b, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("install wrote into the linked worktree: %v", err)
+	}
+
+	h.up()
+	h.r.Write(h.a, file, calc(map[int]string{8: "func f08() int { return 800 } // A"}))
+	h.r.Write(h.b, file, calc(map[int]string{8: "func f08() int { return -8 } // B"}))
+	h.poll("conflict between A and B", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+
+	var s struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type      string   `json:"type"`
+				Command   string   `json:"command"`
+				Args      []string `json:"args"`
+				Timeout   float64  `json:"timeout"`
+				OnFailure string   `json:"onFailure"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	data, _ := os.ReadFile(settings)
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatalf("settings: %v\n%s", err, data)
+	}
+	if len(s.Hooks["PreToolUse"]) != 2 || s.Hooks["PreToolUse"][0].Matcher != "Bash" {
+		t.Errorf("the user's PreToolUse hook is not first and kept:\n%s", data)
+	}
+	run := func(event, dir string, payload []byte) hookOut {
+		t.Helper()
+		for _, g := range s.Hooks[event] {
+			for _, hk := range g.Hooks {
+				if hk.Command != bin && !strings.HasSuffix(hk.Command, "/bin/enodia") {
+					continue
+				}
+				if hk.Type != "command" || hk.Timeout != 1 || hk.OnFailure != "continue" {
+					t.Errorf("%s hook: %+v", event, hk)
+				}
+				cmd := exec.Command(hk.Command, hk.Args...)
+				cmd.Dir, cmd.Stdin = dir, bytes.NewReader(payload)
+				for _, kv := range h.env {
+					if !strings.HasPrefix(kv, "PATH=") {
+						cmd.Env = append(cmd.Env, kv)
+					}
+				}
+				cmd.Env = append(cmd.Env, "PATH="+t.TempDir()) // no git
+				res, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("%s hook: %v", event, err)
+				}
+				var o hookOut
+				if len(res) > 0 {
+					if err := json.Unmarshal(res, &o); err != nil {
+						t.Fatalf("%s hook printed %q", event, res)
+					}
+				}
+				return o
+			}
+		}
+		t.Fatalf("no Enodia %s hook in:\n%s", event, data)
+		return hookOut{}
+	}
+	o := run("PreToolUse", h.b, inSession(recorded(t, "read-main-thread.json", h.b), "in-worktree-b"))
+	if c := o.HookSpecificOutput.AdditionalContext; !strings.HasPrefix(c, "Enodia: your changes to calc.go conflict with feat/a") {
+		t.Errorf("Read in worktree B through the installed hook: %+v", o.HookSpecificOutput)
+	}
+	start := bytes.ReplaceAll(recorded(t, "session-start-startup.json", h.a), []byte("be953a12-4366-45db-acea-2362bb83f49d"), []byte("in-worktree-a"))
+	if c := run("SessionStart", h.a, start).HookSpecificOutput.AdditionalContext; !strings.Contains(c, "Enodia: feat/b (worktree ../agent-b) is working on calc.go") {
+		t.Errorf("session start in worktree A through the installed hook: %q", c)
+	}
+
+	out, errOut, code = h.enodiaIn(h.a, "doctor")
+	if code != 0 || !strings.Contains(out, "✓ the installed hook reaches the daemon from every worktree (3)") || strings.Contains(out, "✗") {
+		t.Errorf("doctor: exit %d\n%s%s", code, out, errOut)
+	}
+	t.Logf("enodia doctor:\n%s", out)
+
+	out, errOut, code = h.enodiaIn(h.a, "uninstall", "claude-code")
+	if code != 0 {
+		t.Fatalf("uninstall: exit %d\n%s%s", code, out, errOut)
+	}
+	if got, _ := os.ReadFile(settings); string(got) != own {
+		t.Errorf("uninstall did not give back the user's file:\n%s", got)
+	}
+	out, _, code = h.enodiaIn(h.a, "doctor")
+	if code != 1 || !strings.Contains(out, "✗ Claude Code hooks are not installed in "+settings) {
+		t.Errorf("doctor after uninstall: exit %d\n%s", code, out)
+	}
+}
