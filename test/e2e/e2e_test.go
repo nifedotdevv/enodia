@@ -1163,3 +1163,47 @@ func TestMCP(t *testing.T) {
 		t.Errorf("peers with the daemon stopped: %q (error %v) in %s", text, isErr, took)
 	}
 }
+
+// TestUnreadWrite replays, through the real binary and with the default
+// enodia.enforce (once), the recorded shared-folder session with one
+// change: the second subagent's Write goes to the file the first created,
+// which it never read. The hook denies it once, naming the first and
+// saying to read the file; the retry goes through, and status counts the
+// block and the retry.
+func TestUnreadWrite(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	dir := h.a
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	run := func(payload []byte) hookOut {
+		t.Helper()
+		o, _ := h.runHook(dir, payload)
+		return o
+	}
+	run(recorded(t, "subagent-start-shared-1.json", dir))
+	run(recorded(t, "subagent-start-shared-2.json", dir))
+	run(recorded(t, "write-shared-subagent-1.json", dir))
+	h.r.Write(dir, "src/button.js", "export const Button = 1;\n")
+	run(recorded(t, "post-write-shared-subagent-1.json", dir))
+
+	// The second subagent writes button.js, not card.js.
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-2.json", dir), []byte("src/card.js"), []byte("src/button.js"))
+	o := run(write)
+	const want = `Enodia blocked this write once: subagent "general-purpose #74a6" of this session in this folder created src/button.js, which you have not read; last change `
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason, want) ||
+		!strings.HasSuffix(c.PermissionDecisionReason, "Read the file first, then write it again; retrying the write will go through.") {
+		t.Fatalf("the second writes the first's file unread: %+v", c)
+	}
+	retry := bytes.ReplaceAll(write, []byte("toolu_01VoxQbMtSsUyAhRQxKAogxu"), []byte("toolu_e2e_retry"))
+	if o := run(retry); o.HookSpecificOutput.PermissionDecision != "" {
+		t.Errorf("the retry: %+v, want it to go through", o.HookSpecificOutput)
+	}
+	st := h.status()
+	if c := st.Daemon.Counters; c.Blocks != 1 || c.Retries != 1 {
+		t.Errorf("counters %+v, want one block and its retry", c)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Write "src/button.js": unread "general-purpose #74a6" A "src/button.js": current`) ||
+		!strings.Contains(log, "-> block (enforce once)") {
+		t.Errorf("the daemon log has no block line:\n%s", h.log())
+	}
+}
