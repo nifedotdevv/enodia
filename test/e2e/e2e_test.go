@@ -1207,3 +1207,39 @@ func TestUnreadWrite(t *testing.T) {
 		t.Errorf("the daemon log has no block line:\n%s", h.log())
 	}
 }
+
+// TestBashRead replays, through the real binary, the recorded Bash calls
+// in a folder where a subagent created notes.txt: cat notes.txt is warned
+// about like a Read, naming the subagent, and counts as reading the file;
+// cd src && head ... | grep reads src/a.js, which nobody changed, so it
+// gets nothing. Neither is ever denied.
+func TestBashRead(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	dir := h.a
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	run := func(payload []byte) hookOut {
+		t.Helper()
+		o, _ := h.runHook(dir, payload)
+		return o
+	}
+	// The recorded shared-folder subagent creates notes.txt.
+	run(recorded(t, "subagent-start-shared-1.json", dir))
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-1.json", dir), []byte("src/button.js"), []byte("notes.txt"))
+	run(write)
+	h.r.Write(dir, "notes.txt", "alpha\n")
+	run(bytes.ReplaceAll(recorded(t, "post-write-shared-subagent-1.json", dir), []byte("src/button.js"), []byte("notes.txt")))
+	h.r.Write(dir, "src/a.js", "export const A = 1;\n")
+
+	o := run(recorded(t, "bash-cat.json", dir))
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" ||
+		!strings.HasPrefix(c.AdditionalContext, `Enodia: subagent "general-purpose #74a6" of session f1b52393 in this folder created notes.txt; last change `) {
+		t.Errorf("cat notes.txt: %+v, want a notice naming the subagent", c)
+	}
+	if o := run(recorded(t, "bash-cd-head-grep.json", dir)); o != (hookOut{}) {
+		t.Errorf("cd src && head -n 1 a.js | grep export: %+v, want nothing", o.HookSpecificOutput)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Bash read "notes.txt": created "general-purpose #74a6" A "notes.txt": current -> warn`) {
+		t.Errorf("the daemon log has no Bash read line:\n%s", log)
+	}
+}
