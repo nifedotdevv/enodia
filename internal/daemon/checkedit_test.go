@@ -158,8 +158,17 @@ func TestCheckEditLatency(t *testing.T) {
 	if rechecked.Calls != 2*n {
 		t.Fatalf("hook stats = %+v, want %d calls", rechecked, 2*n)
 	}
-	if raceEnabled {
+	// The targets are for a quiet machine (the plan's words). Under -short
+	// (make test-fast, and CI's shared macOS runner, where scheduling
+	// noise alone has pushed the slowest 1% past them) and under the race
+	// detector the numbers are measured and logged, not checked, as with
+	// every other test that depends on real time.
+	switch {
+	case raceEnabled:
 		t.Log("race detector on: the time targets are not checked")
+		return
+	case testing.Short():
+		t.Log("-short: the time targets are not checked; make test checks them")
 		return
 	}
 	if told.P99Ms >= 1 {
