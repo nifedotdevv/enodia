@@ -1,0 +1,9 @@
+/* Lantern's brand tokens: see TASK.md. */
+:root {
+  --lantern-ink: #14213D;
+  --lantern-flame: #FCA311;
+  --lantern-paper: #FFFDF7;
+  --lantern-mist: #E5E5E5;
+  --lantern-radius: 12px;
+  --lantern-font: Georgia, serif;
+}
