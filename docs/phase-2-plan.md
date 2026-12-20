@@ -291,6 +291,24 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - **The [gate demo](#gate-demo)** by hand, then **`docs/phase-2-report.md`**: what Phase 2 built, its numbers against the budget, its limitations and what Phase 3 needs.
 - **A first hand run on a Mac**, carried over from the Phase 1 report, if a Mac is available.
 
+**As built** (results in [docs/phase-2-report.md](phase-2-report.md)):
+
+- **`make e2e`** already covered the Phase 2 flow, step by step:
+  - `TestWarnings`: Read warning, block and retry, `strict`, `off`, clean overlap, stale conflict;
+  - `TestSubagents`: sibling notices;
+  - `TestClaims`: claims across a restart;
+  - `TestMCP`: the MCP tools;
+  - `TestHook`: fails open;
+  - counters throughout.
+- **The gate is scripted** (`scripts/gate`, `make gate`): setup, one headless run with or without Enodia, the end-state checker, a transcript analysis and a side-by-side table.
+  - Bash is refused: Claude Code runs read-only Bash without asking, and a `cat` never reaches the Read hook.
+- **Runs:** two pairs, each one run with Enodia and one without, on Haiku, plus a pilot run with read-only Bash, instead of three runs with Enodia. No worktree run, and no Mac.
+- **Results:**
+  - Run 1 with Enodia failed on `index.html`: one section loaded of four.
+  - Run 1 also showed that a subagent claiming a sibling's file was told `already`. It is now `taken`, with `claimed_by` (fixed in this step).
+  - Run 2 with Enodia passed with no collisions.
+  - Both runs without Enodia passed, with Claude Code's own stale-write guard doing the work.
+
 **Acceptance tests**
 
 - The Phase 2 end-to-end flow passes in CI.
@@ -332,6 +350,8 @@ Nobody is assigned the Button, the tokens or `index.html`: all four section auth
 - **No harm done:** no clean overlap was blocked; sessions carry on normally when the daemon is stopped mid-run (fail open).
 
 ### Record
+
+Filled in by the runs in [docs/phase-2-report.md](phase-2-report.md#the-plans-record).
 
 | What | Result |
 | --- | --- |
