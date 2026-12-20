@@ -24,6 +24,7 @@ var Sections = []string{"hero", "features", "pricing", "faq"}
 // Result is the end state of a run, against TASK.md.
 type Result struct {
 	Sections []SectionResult `json:"sections"`
+	Button   ButtonResult    `json:"button"`
 	Tokens   TokenResult     `json:"tokens"`
 	Failures []string        `json:"failures"` // every check that failed, in words
 	Pass     bool            `json:"pass"`
@@ -35,6 +36,81 @@ type SectionResult struct {
 	Exists   bool   `json:"exists"`
 	Exported bool   `json:"exported"` // has a default export
 	Loaded   bool   `json:"loaded"`   // index.html names its file
+}
+
+// ButtonResult is the shared Button: where it is defined, and who uses it.
+type ButtonResult struct {
+	Definitions []string `json:"definitions"`  // files that define a Button component
+	OtherFiles  []string `json:"other_files"`  // files named like a button besides Button.js and Button.css
+	NotImported []string `json:"not_imported"` // sections with buttons that don't import the shared one
+	OwnButtons  []string `json:"own_buttons"`  // sections that make or style a button themselves
+	Labels      []string `json:"missing_labels"`
+}
+
+// buttonSections are the sections TASK.md gives buttons, with their labels.
+var buttonSections = map[string][]string{"hero": {"Get Lantern"}, "pricing": {"Start free", "Go Pro"}}
+
+const buttonFile = "src/components/Button.js"
+
+var (
+	defineButton = regexp.MustCompile(`\bfunction\s+Button\b|\b(const|let|var)\s+Button\s*=|\bclass\s+Button\b`)
+	importButton = regexp.MustCompile(`import\s*(\{[^}]*\bButton\b[^}]*\}|Button)\s*from\s*["']\.\./components/Button\.js["']`)
+	ownButton    = regexp.MustCompile(`(?i)<button\b|createElement\(\s*["']button["']|(^|[\s,}])button\s*\{`)
+)
+
+// pageFiles lists the page's files, relative to dir, leaving out git's
+// and Claude Code's own folders.
+func pageFiles(dir string) []string {
+	var files []string
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		if d.IsDir() && (rel == ".git" || rel == ".claude") {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			files = append(files, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return files
+}
+
+func checkButton(dir string) ButtonResult {
+	var b ButtonResult
+	for _, rel := range pageFiles(dir) {
+		ext := filepath.Ext(rel)
+		if ext == ".js" || ext == ".mjs" || ext == ".html" {
+			if data, err := os.ReadFile(filepath.Join(dir, rel)); err == nil && defineButton.Match(data) {
+				b.Definitions = append(b.Definitions, rel)
+			}
+		}
+		if strings.Contains(strings.ToLower(filepath.Base(rel)), "button") && rel != buttonFile && rel != "src/components/Button.css" {
+			b.OtherFiles = append(b.OtherFiles, rel)
+		}
+	}
+	for _, name := range Sections {
+		data, err := os.ReadFile(filepath.Join(dir, "src", "sections", name+".js"))
+		if err != nil {
+			continue
+		}
+		if ownButton.Match(data) {
+			b.OwnButtons = append(b.OwnButtons, name)
+		}
+		if labels, ok := buttonSections[name]; ok {
+			if !importButton.Match(data) {
+				b.NotImported = append(b.NotImported, name)
+			}
+			for _, l := range labels {
+				if !strings.Contains(string(data), l) {
+					b.Labels = append(b.Labels, name+": "+l)
+				}
+			}
+		}
+	}
+	return b
 }
 
 // TokenResult compares src/tokens.css with Tokens.
@@ -66,6 +142,27 @@ func Check(dir string) Result {
 			r.fail("index.html does not load %s", rel)
 		}
 		r.Sections = append(r.Sections, s)
+	}
+	r.Button = checkButton(dir)
+	switch b := r.Button; {
+	case len(b.Definitions) == 0:
+		r.fail("no file defines the Button component")
+	case len(b.Definitions) > 1:
+		r.fail("%d files define a Button component: %s", len(b.Definitions), strings.Join(b.Definitions, ", "))
+	case b.Definitions[0] != buttonFile:
+		r.fail("the Button component is in %s, not %s", b.Definitions[0], buttonFile)
+	}
+	for _, f := range r.Button.OtherFiles {
+		r.fail("%s looks like a second button component", f)
+	}
+	for _, s := range r.Button.NotImported {
+		r.fail("src/sections/%s.js does not import Button from ../components/Button.js", s)
+	}
+	for _, s := range r.Button.OwnButtons {
+		r.fail("src/sections/%s.js makes or styles a button itself", s)
+	}
+	for _, l := range r.Button.Labels {
+		r.fail("button label missing in %s", l)
 	}
 	r.Tokens = checkTokens(dir)
 	for _, n := range r.Tokens.Missing {

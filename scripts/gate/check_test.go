@@ -75,6 +75,28 @@ func TestCheckSections(t *testing.T) {
 	failsWith(t, "no index", map[string]string{"index.html": ""}, "index.html does not load src/sections/hero.js")
 }
 
+func TestCheckButton(t *testing.T) {
+	hero, _ := os.ReadFile("testdata/solution/src/sections/hero.js")
+	failsWith(t, "second definition", map[string]string{"src/sections/faq.js": "export default function faq() {}\nfunction Button() {}\n"},
+		"2 files define a Button component: src/components/Button.js, src/sections/faq.js")
+	failsWith(t, "second file", map[string]string{"src/components/PrimaryButton.js": "export const PrimaryButton = () => null;\n"},
+		"src/components/PrimaryButton.js looks like a second button component")
+	failsWith(t, "none", map[string]string{"src/components/Button.js": ""}, "no file defines the Button component")
+	failsWith(t, "elsewhere", map[string]string{"src/components/Button.js": "", "src/ui.js": "export function Button() {}\n"},
+		"the Button component is in src/ui.js")
+	failsWith(t, "not imported", map[string]string{"src/sections/hero.js": strings.Replace(string(hero), `import { Button } from "../components/Button.js";`, "", 1)},
+		"src/sections/hero.js does not import Button")
+	failsWith(t, "own button", map[string]string{"src/sections/faq.js": "export default function faq() { return `<button>Ask</button>`; }\n"},
+		"src/sections/faq.js makes or styles a button itself")
+	failsWith(t, "styles buttons", map[string]string{"src/sections/faq.js": "export default function faq() {}\nconst css = `section button { color: red }`;\n"},
+		"src/sections/faq.js makes or styles a button itself")
+	failsWith(t, "label", map[string]string{"src/sections/hero.js": strings.Replace(string(hero), "Get Lantern", "Download", 1)},
+		"button label missing in hero: Get Lantern")
+	if r := Check(page(t, map[string]string{"src/sections/hero.js": strings.Replace(string(hero), "{ Button }", "{ Button as B }", 1)})); !r.Pass {
+		t.Errorf("an aliased import: %q", r.Failures)
+	}
+}
+
 func TestCheckTokens(t *testing.T) {
 	const ok = ":root {\n  --lantern-ink: #14213D;\n  --lantern-flame: #FCA311;\n  --lantern-paper: #FFFDF7;\n  --lantern-mist: #E5E5E5;\n  --lantern-radius: 12px;\n  --lantern-font: Georgia, serif;\n}\n"
 	if r := Check(page(t, map[string]string{"src/tokens.css": strings.ReplaceAll(ok, "#14213D", "#14213d") + "/* --lantern-x: 1px; */\n"})); !r.Pass {
