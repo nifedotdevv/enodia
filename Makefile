@@ -1,6 +1,6 @@
 BINARY := bin/enodia
 
-.PHONY: build test test-fast e2e live lint clean
+.PHONY: build test test-fast e2e live gate lint clean
 
 # Extra flags for `make test` and `make test-fast`, e.g. TESTFLAGS=-race
 TESTFLAGS ?=
@@ -25,6 +25,16 @@ e2e:
 # signed-in claude on PATH; never part of test, e2e or CI.
 live:
 	go test -tags live -count=1 -v ./test/live
+
+# Phase 2's gate demo: one Claude Code session (Haiku) whose four
+# subagents build a landing page in a scratch repository, with Enodia and
+# then without it, compared side by side. Project settings only, no Bash.
+# Everything is kept in GATE_DIR. Needs a signed-in claude; never in CI.
+gate: build
+	@dir="$(GATE_DIR)"; [ -n "$$dir" ] || dir=$$(mktemp -d -t enodia-gate-XXXXXX); \
+	go run ./scripts/gate run "$$dir/with" && \
+	go run ./scripts/gate run -without "$$dir/without" && \
+	go run ./scripts/gate compare "$$dir/with" "$$dir/without"
 
 lint:
 	go vet -tags e2e ./...
