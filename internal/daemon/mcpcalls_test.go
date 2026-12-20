@@ -118,3 +118,56 @@ func isCode(err error, code string) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Code == code
 }
+
+// TestSiblingClaims: two subagents share a folder, so their claims are
+// held by its agent. A claim one made is taken to the other, naming who
+// made it, never "already" its own, and the other cannot release it; the
+// maker still can. The main thread acts for the folder's agent, as the
+// CLI does, and may release it.
+func TestSiblingClaims(t *testing.T) {
+	r := daemonRepo(t)
+	dir := realPath(t, r.AddWorktree("shared", "feat/shared"))
+	d := startDaemon(t, r, testPaths(t), nil)
+	d.waitStatus(5*time.Second, "ready", func(st Status) bool { return st.Ready })
+	c := d.client()
+	defer c.Close()
+	const s, hero, pricing = "sess", "a00000000000b0b1", "a00000000000c0c2"
+	call := func(sub, tool, toolUse string, release bool, paths ...string) Claim {
+		t.Helper()
+		mcpHook(t, d, s, sub, tool, toolUse, dir)
+		cl, err := c.Claim(ClaimRequest{Cwd: dir, Paths: paths, Release: release, ToolUseID: toolUse})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cl
+	}
+
+	if cl := call(hero, "claim", "t1", false, "Button.js"); cl.Results[0].Result != ClaimClaimed {
+		t.Fatalf("hero claims Button.js: %+v", cl)
+	}
+	cl := call(pricing, "claim", "t2", false, "Button.js", "pricing.js")
+	if r := cl.Results[0]; r.Result != ClaimTaken || r.ClaimedBy == nil || r.ClaimedBy.Subagent != hero ||
+		r.Claim == nil || r.Claim.Agent.Name != "feat/shared" {
+		t.Errorf("pricing claims Button.js: %+v, want taken, claimed by hero", r)
+	}
+	if r := cl.Results[1]; r.Result != ClaimClaimed || r.ClaimedBy != nil {
+		t.Errorf("pricing claims pricing.js: %+v", r)
+	}
+	if r := call(pricing, "claim", "t3", true, "Button.js").Results[0]; r.Result != ClaimTaken || r.ClaimedBy == nil {
+		t.Errorf("pricing releases hero's Button.js: %+v, want taken", r)
+	}
+	if r := call(hero, "claim", "t4", false, "Button.js").Results[0]; r.Result != ClaimAlready {
+		t.Errorf("hero claims Button.js again: %+v, want already", r)
+	}
+	mcpHook(t, d, s, "", "claim", "t5", dir) // the main thread
+	if cl, err := c.Claim(ClaimRequest{Cwd: dir, Paths: []string{"pricing.js"}, Release: true, ToolUseID: "t5"}); err != nil ||
+		cl.Results[0].Result != ClaimReleased {
+		t.Errorf("the main thread releases pricing's claim: %+v, %v", cl, err)
+	}
+	if r := call(hero, "claim", "t6", true, "Button.js").Results[0]; r.Result != ClaimReleased {
+		t.Errorf("hero releases Button.js: %+v", r)
+	}
+	if r := call(pricing, "claim", "t7", false, "Button.js").Results[0]; r.Result != ClaimClaimed {
+		t.Errorf("pricing claims Button.js once hero released it: %+v", r)
+	}
+}

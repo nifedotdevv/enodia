@@ -328,7 +328,7 @@ type Claim struct {
 const (
 	ClaimClaimed     = "claimed"      // the agent holds an explicit claim now
 	ClaimAlready     = "already"      // the agent already held one
-	ClaimTaken       = "taken"        // another agent holds the file (see Claim)
+	ClaimTaken       = "taken"        // another agent holds the file (see Claim), or a sibling subagent sharing the folder made the claim (see ClaimedBy)
 	ClaimReleased    = "released"     // the agent's explicit claim is gone; Claim says who holds the file now, if anyone
 	ClaimNotClaimed  = "not_claimed"  // the agent held no claim on the file
 	ClaimWhileChange = "while_change" // a first-change claim lasts while the agent changes the file; it cannot be released
@@ -341,6 +341,9 @@ type ClaimResult struct {
 	File   string       `json:"file,omitempty"`  // relative to the worktree, slash-separated; absent for ClaimOutside
 	Result string       `json:"result"`          // one of the Claim* results
 	Claim  *ClaimStatus `json:"claim,omitempty"` // the claim on File afterwards, if any
+	// ClaimedBy: the subagent sharing the folder that made the claim, when
+	// it is not the caller (Result is then ClaimTaken).
+	ClaimedBy *AgentRef `json:"claimed_by,omitempty"`
 }
 
 // Kinds of claim.
