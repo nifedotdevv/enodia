@@ -6,6 +6,7 @@
 //	gate check DIR     the page in DIR against TASK.md (exit 1 if it fails)
 //	gate run [-without] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   one session, with Enodia unless -without, kept in OUT
+//	gate summarize OUT a run's numbers, written to OUT/summary.json
 //
 // A run uses project settings only (--setting-sources project,local), no
 // MCP server but Enodia's (--strict-mcp-config), only the tools in Tools,
@@ -26,7 +27,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup DIR | gate check [-json] DIR | gate run [-without] [-model M] [-timeout D] [-enodia BIN] OUT"
+const usage = "usage: gate setup DIR | gate check [-json] DIR | gate run [-without] [-model M] [-timeout D] [-enodia BIN] OUT | gate summarize OUT"
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -86,10 +87,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "gate: session took %.0f s (exit %d); everything is in %s\n", info.Seconds, info.ExitCode, out)
-		data, _ := os.ReadFile(filepath.Join(out, "check.json"))
-		var r Result
-		json.Unmarshal(data, &r)
-		printCheck(stdout, r)
+		s, err := Summarize(out)
+		if err != nil {
+			fmt.Fprintln(stderr, "gate:", err)
+			return 1
+		}
+		printSummary(stdout, s)
+		return 0
+	case "summarize":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		s, err := Summarize(args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, "gate:", err)
+			return 1
+		}
+		printSummary(stdout, s)
 		return 0
 	}
 	fmt.Fprintf(stderr, "gate: unknown command %q\n", args[0])
