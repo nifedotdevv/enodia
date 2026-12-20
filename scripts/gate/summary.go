@@ -149,6 +149,10 @@ func follow(ws []Warning, t *Transcript) {
 // Summarize reads a run's folder and writes summary.json into it.
 func Summarize(out string) (Summary, error) {
 	var s Summary
+	out, err := filepath.Abs(out) // the transcript's paths are absolute
+	if err != nil {
+		return s, err
+	}
 	readJSON := func(name string, v any) error {
 		data, err := os.ReadFile(filepath.Join(out, name))
 		if err != nil {

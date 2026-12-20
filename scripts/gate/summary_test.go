@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -37,5 +39,41 @@ func TestParseWarnings(t *testing.T) {
 	}
 	if ws[1].Agent != "hero" || !slices.Equal(ws[1].ThenChanged, []string{"src/components/Button.js"}) || !slices.Equal(ws[1].ReadFirst, ws[1].ThenChanged) {
 		t.Errorf("hero: %+v", ws[1])
+	}
+}
+
+// TestSummarize: a run folder named by a relative path (as on the
+// command line) still matches the transcript's absolute paths.
+func TestSummarize(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	write := func(name, data string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("run.json", `{"enodia":true,"seconds":12}`)
+	write("check.json", `{"pass":true}`)
+	write("transcript.jsonl", strings.ReplaceAll(stream, `"/r/`, `"`+repo+`/`))
+	write("status-final.json", `{"daemon":{"counters":{"warnings":2}},"conflicts":[]}`)
+	write("daemon.log", daemonLog)
+	wd, _ := os.Getwd()
+	rel, err := filepath.Rel(wd, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Summarize(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Collisions.SharedFiles["src/components/Button.js"]; !ok || len(s.Warnings) != 2 ||
+		!slices.Equal(s.Warnings[1].ThenChanged, []string{"src/components/Button.js"}) {
+		t.Errorf("summary: shared %v, warnings %+v", s.Collisions.SharedFiles, s.Warnings)
+	}
+	if s.Counters == nil || s.Counters.Warnings != 2 || s.Conflicts == nil || *s.Conflicts != 0 || s.Messages != 2 || s.Denies != 1 {
+		t.Errorf("summary: counters %+v, conflicts %v, messages %d, denies %d", s.Counters, s.Conflicts, s.Messages, s.Denies)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "summary.json")); err != nil {
+		t.Error(err)
 	}
 }
