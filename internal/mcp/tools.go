@@ -37,7 +37,7 @@ var tools = []tool{
 		Title: "Claim files",
 		Description: "Claim files you are going to own, so other agents are told; or release your claims with release: true. " +
 			"Claims inform other agents and never block an edit. Paths are absolute or relative to your folder. " +
-			"Answers, per path: claimed, already, taken (with the holder), released, not_claimed, while_change or outside.",
+			"Answers, per path: claimed, already (yours), taken (with the holder, and claimed_by when a subagent sharing your folder made the claim), released, not_claimed, while_change or outside.",
 		InputSchema: object(map[string]any{
 			"paths":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxPaths},
 			"release": map[string]any{"type": "boolean", "description": "release your explicit claims on the paths instead"},

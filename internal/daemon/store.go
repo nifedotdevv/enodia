@@ -306,6 +306,14 @@ func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 			continue
 		}
 		ans.Results[i].File = file
+		if sib := s.siblingClaim(caller, h, file); sib != nil {
+			// The folder's agent holds it, but for another subagent: to this
+			// one it is taken, never "already" its own, and not its to release.
+			c, _ := s.claims.On(file)
+			cs := s.claimStatus(c)
+			ans.Results[i].Result, ans.Results[i].Claim, ans.Results[i].ClaimedBy = ClaimTaken, &cs, sib
+			continue
+		}
 		files, at = append(files, file), append(at, i)
 	}
 	var outcomes []claims.Outcome
@@ -331,6 +339,25 @@ func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 	s.claimsChanged()
 	s.mem.note(s.currentFacts(), now)
 	return ans, nil
+}
+
+// siblingClaim names the subagent that made the explicit claim on file,
+// held by the caller's worktree agent, when the caller is another
+// subagent sharing that folder; otherwise nil. The caller holds s.mu.
+func (s *store) siblingClaim(caller *agentState, h *hookAgent, file string) *AgentRef {
+	if !s.sharesFolder(h) {
+		return nil
+	}
+	by := s.sub.claimedBy[file]
+	c, ok := s.claims.On(file)
+	if by == "" || by == h.key() || !ok || c.Kind != claims.Explicit || c.Agent.ID != caller.agent.ID {
+		return nil
+	}
+	if bh := s.sub.agents[by]; bh != nil {
+		r := bh.ref()
+		return &r
+	}
+	return &AgentRef{ID: by, Name: by}
 }
 
 // claimStatus shows a claim with its agent's current name, if the agent

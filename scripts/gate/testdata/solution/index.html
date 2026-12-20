@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lantern</title>
+  <link rel="stylesheet" href="src/tokens.css">
+  <link rel="stylesheet" href="src/components/Button.css">
+</head>
+<body>
+  <main id="page"></main>
+  <script type="module">
+    import hero from "./src/sections/hero.js";
+    import features from "./src/sections/features.js";
+    import pricing from "./src/sections/pricing.js";
+    import faq from "./src/sections/faq.js";
+    const page = document.getElementById("page");
+    for (const section of [hero, features, pricing, faq]) page.append(section());
+  </script>
+</body>
+</html>
