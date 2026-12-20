@@ -104,11 +104,18 @@ type subagents struct {
 	agents  map[string]*hookAgent // by hookID
 	marks   map[markKey]*mark
 	pending map[string]pendingEdit // by session, NUL, tool_use_id
-	swept   time.Time
+	mcp     map[string]mcpCall     // MCP tool calls the hook saw start, by tool_use_id
+	// claimedBy: the subagent sharing a folder that made an explicit
+	// claim, by file (a file has one claim across the repository), so
+	// report_done releases only its own. In memory only.
+	claimedBy map[string]string
+	done      map[string]time.Time // report_done, by agent ID (worktree path or hookID)
+	swept     time.Time
 }
 
 func newSubagents() subagents {
-	return subagents{agents: map[string]*hookAgent{}, marks: map[markKey]*mark{}, pending: map[string]pendingEdit{}}
+	return subagents{agents: map[string]*hookAgent{}, marks: map[markKey]*mark{}, pending: map[string]pendingEdit{},
+		mcp: map[string]mcpCall{}, claimedBy: map[string]string{}, done: map[string]time.Time{}}
 }
 
 // folderOf returns the worktree holding path: the deepest of the main
@@ -381,6 +388,12 @@ func (s *store) confirmEdit(req AgentEventRequest, head string, now time.Time) b
 		kind = FactCreated
 	}
 	s.sub.marks[k] = &mark{agent: agent, folder: folder, file: file, kind: kind, at: now, head: head}
+	delete(s.sub.done, agent) // working again
+	if h := s.sub.agents[agent]; h != nil && !s.sharesFolder(h) {
+		if a := s.callerOf(folder); a != nil && a.root == folder {
+			delete(s.sub.done, a.agent.ID)
+		}
+	}
 	return true
 }
 
@@ -411,6 +424,21 @@ func (s *store) endSession(session string) bool {
 			delete(s.mem.counters, id)
 		}
 	}
+	for k, c := range s.sub.mcp {
+		if c.session == session {
+			delete(s.sub.mcp, k)
+		}
+	}
+	for k, by := range s.sub.claimedBy {
+		if strings.HasPrefix(by, prefix) {
+			delete(s.sub.claimedBy, k)
+		}
+	}
+	for id := range s.sub.done {
+		if strings.HasPrefix(id, prefix) {
+			delete(s.sub.done, id)
+		}
+	}
 	s.mem.resetSession(session)
 	return found
 }
@@ -426,6 +454,11 @@ func (s *store) sweepSubagents(now time.Time) {
 	for k, p := range s.sub.pending {
 		if now.Sub(p.at) > pendingFor {
 			delete(s.sub.pending, k)
+		}
+	}
+	for k, c := range s.sub.mcp {
+		if now.Sub(c.at) > mcpCallFor {
+			delete(s.sub.mcp, k)
 		}
 	}
 	for id, h := range s.sub.agents {
@@ -589,6 +622,9 @@ func (s *store) hookStatus(st *Status) {
 		}
 		if c, ok := s.mem.counters[id]; ok {
 			as.Counters = *c
+		}
+		if t, ok := s.sub.done[id]; ok {
+			as.Done = &t
 		}
 		st.Agents = append(st.Agents, as)
 	}

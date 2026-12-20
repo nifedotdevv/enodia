@@ -128,6 +128,43 @@ func (c *Client) AgentEvent(req AgentEventRequest) (AgentEvent, error) {
 	return *resp.AgentEvent, nil
 }
 
+// WhoOwns asks about one file (who_owns).
+func (c *Client) WhoOwns(req WhoOwnsRequest) (WhoOwns, error) {
+	resp, err := c.Do(Request{Type: TypeWhoOwns, WhoOwns: &req})
+	if err != nil {
+		return WhoOwns{}, err
+	}
+	if resp.WhoOwns == nil {
+		return WhoOwns{}, errors.New("who_owns response has no who_owns")
+	}
+	return *resp.WhoOwns, nil
+}
+
+// Peers asks who else is working (peers).
+func (c *Client) Peers(req PeersRequest) (Peers, error) {
+	resp, err := c.Do(Request{Type: TypePeers, Peers: &req})
+	if err != nil {
+		return Peers{}, err
+	}
+	if resp.Peers == nil {
+		return Peers{}, errors.New("peers response has no peers")
+	}
+	return *resp.Peers, nil
+}
+
+// ReportDone says the caller has finished (report_done). A folder in no
+// agent's worktree, with no hook record, gets an *Error with CodeNotAgent.
+func (c *Client) ReportDone(req ReportDoneRequest) (ReportDone, error) {
+	resp, err := c.Do(Request{Type: TypeReportDone, ReportDone: &req})
+	if err != nil {
+		return ReportDone{}, err
+	}
+	if resp.ReportDone == nil {
+		return ReportDone{}, errors.New("report_done response has no report_done")
+	}
+	return *resp.ReportDone, nil
+}
+
 // Claim claims files for the agent whose worktree holds req.Cwd, or
 // releases them. A folder in no agent's worktree gets an *Error with
 // CodeNotAgent.

@@ -283,15 +283,23 @@ var claimResults = map[string]string{
 func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	caller := s.callerOf(req.Cwd)
+	caller, h, cwd := s.mcpCaller(req.ToolUseID, req.Cwd)
 	if caller == nil {
-		return Claim{}, &Error{Code: CodeNotAgent, Message: fmt.Sprintf("%s is not in an agent's worktree", req.Cwd)}
+		return Claim{}, &Error{Code: CodeNotAgent, Message: fmt.Sprintf("%s is not in an agent's worktree", cwd)}
 	}
-	ans := Claim{Agent: AgentRef{ID: caller.agent.ID, Name: caller.agent.Name}, Results: make([]ClaimResult, len(req.Paths))}
+	ans := Claim{Agent: s.ref(caller.agent.ID, caller.agent.Name, false), Results: make([]ClaimResult, len(req.Paths))}
+	if s.sharesFolder(h) {
+		r := h.ref()
+		ans.By = &r
+	}
+	delete(s.sub.done, s.doneKey(caller, h)) // working again
 	var files []string
 	var at []int // each file's index in the results
 	for i, p := range req.Paths {
 		ans.Results[i].Path = p
+		if !filepath.IsAbs(p) { // from the MCP server: relative to the caller's folder
+			p = ResolvePath(filepath.Join(cwd, p))
+		}
 		file, ok := s.fileIn(caller, p)
 		if !ok {
 			ans.Results[i].Result = ClaimOutside
@@ -309,6 +317,12 @@ func (s *store) claim(req ClaimRequest, now time.Time) (Claim, *Error) {
 	for k, o := range outcomes {
 		r := &ans.Results[at[k]]
 		r.Result = claimResults[o.Result]
+		switch key := o.Path; {
+		case o.Result == claims.Claimed && s.sharesFolder(h):
+			s.sub.claimedBy[key] = h.key()
+		case o.Result == claims.Claimed, o.Result == claims.Released:
+			delete(s.sub.claimedBy, key)
+		}
 		if o.Claim != nil {
 			cs := s.claimStatus(*o.Claim)
 			r.Claim = &cs
@@ -439,6 +453,11 @@ func (s *store) ping() Ping {
 func (s *store) status(now time.Time) Status {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.statusLocked(now)
+}
+
+// statusLocked is status for a caller that holds s.mu.
+func (s *store) statusLocked(now time.Time) Status {
 	st := Status{
 		Repo:      s.repo,
 		Base:      s.base,
@@ -480,6 +499,9 @@ func (s *store) status(now time.Time) Status {
 		}
 		if c, ok := s.mem.counters[a.agent.ID]; ok {
 			as.Counters = *c
+		}
+		if t, ok := s.sub.done[a.agent.ID]; ok {
+			as.Done = &t
 		}
 		for i, c := range a.changes {
 			as.Changes[i] = FileChange{Kind: c.Kind.String(), Path: c.Path, OldPath: c.OldPath}
