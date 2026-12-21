@@ -8,12 +8,19 @@ import (
 	"testing"
 )
 
-// page copies the reference solution into a temp folder and applies
-// changes: a path with content writes the file, with "" removes it.
+// page copies the landing task's reference solution into a temp folder
+// and applies changes, as solution does.
 func page(t *testing.T, changes map[string]string) string {
 	t.Helper()
-	dir := t.TempDir()
-	err := filepath.WalkDir("testdata/landing", func(path string, d os.DirEntry, err error) error {
+	return solution(t, "landing", changes)
+}
+
+// solution copies testdata/<task> into a temp folder and applies
+// changes: a path with content writes the file, with "" removes it.
+func solution(t *testing.T, task string, changes map[string]string) string {
+	t.Helper()
+	dir, src := t.TempDir(), "testdata/"+task
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -21,7 +28,7 @@ func page(t *testing.T, changes map[string]string) string {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, strings.TrimPrefix(path, "testdata/landing"))
+		target := filepath.Join(dir, strings.TrimPrefix(path, src))
 		os.MkdirAll(filepath.Dir(target), 0o755)
 		return os.WriteFile(target, data, 0o644)
 	})

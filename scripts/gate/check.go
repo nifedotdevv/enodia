@@ -35,6 +35,10 @@ type Result struct {
 	// HardCoded lists "file: value" for each token value written out in
 	// a section, a component or index.html instead of var(--lantern-…).
 	HardCoded []string `json:"hard_coded,omitzero"`
+
+	// The Go tasks.
+	Build *BuildResult `json:"build,omitempty"`
+	Props *PropsResult `json:"props,omitempty"`
 }
 
 // SectionResult is one section's file, and whether index.html loads it.
