@@ -49,6 +49,7 @@ type Summary struct {
 	MCP        map[string]int    `json:"mcp_calls"`
 	Denied     map[string]int    `json:"denied"`
 	Calls      int               `json:"tool_calls"`
+	Usage      *Usage            `json:"usage,omitempty"` // tokens and cost
 }
 
 // hookLine is a daemon log line for a hook call:
@@ -178,7 +179,7 @@ func Summarize(out string) (Summary, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Subagents, s.Calls, s.Denied = len(t.Agents), len(t.Calls), t.Denied
+	s.Subagents, s.Calls, s.Denied, s.Usage = len(t.Agents), len(t.Calls), t.Denied, t.Usage
 	s.Collisions = t.Collisions()
 	s.MCP = map[string]int{}
 	for _, c := range t.Calls {
@@ -215,6 +216,10 @@ func Summarize(out string) (Summary, error) {
 // printSummary writes a run's numbers in words.
 func printSummary(w io.Writer, s Summary) {
 	fmt.Fprintf(w, "%s: Enodia %v, %s, %.0f s, %d subagents, %d tool calls\n", cmp.Or(s.Run.Task, "landing"), s.Run.Enodia, s.Run.Model, s.Run.Seconds, s.Subagents, s.Calls)
+	if u := s.Usage; u != nil {
+		fmt.Fprintf(w, "Tokens: %d in all (%d input, %d output, %d cache reads, %d cache writes), $%.4f\n",
+			u.Total(), u.Input, u.Output, u.CacheRead, u.CacheCreation, u.CostUSD)
+	}
 	if s.Counters != nil {
 		fmt.Fprintf(w, "Enodia: %d warnings, %d blocks, %d retries, %d edits after a warning; %d messages in the transcript\n",
 			s.Counters.Warnings, s.Counters.Blocks, s.Counters.Retries, s.Counters.EditsAfterWarning, s.Messages)

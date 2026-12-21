@@ -27,6 +27,12 @@ func Compare(w io.Writer, with, without Summary) {
 	row("Session", func(s Summary) string {
 		return fmt.Sprintf("%.0f s, %d subagents, %d tool calls", s.Run.Seconds, s.Subagents, s.Calls)
 	})
+	row("Tokens (input, output, cache reads, cache writes) and cost", func(s Summary) string {
+		if u := s.Usage; u != nil {
+			return fmt.Sprintf("%d (%d, %d, %d, %d), $%.4f", u.Total(), u.Input, u.Output, u.CacheRead, u.CacheCreation, u.CostUSD)
+		}
+		return "—"
+	})
 	row("Warnings sent", enodia(func(s Summary) string {
 		return fmt.Sprintf("%d (%d reached the session as hook context)", s.Counters.Warnings, s.Messages)
 	}))

@@ -42,6 +42,51 @@ type Transcript struct {
 	Hooks  []HookOutput   `json:"hooks"`  // only hook calls that printed something
 	Denied map[string]int `json:"denied"` // tool calls Claude Code's permissions refused, by tool
 	Result string         `json:"result"` // the main thread's final reply
+	Usage  *Usage         `json:"usage,omitempty"`
+}
+
+// Usage is a session's tokens and cost, subagents included, as the last
+// result message gives them (each result message carries the totals so
+// far). CostUSD is Claude Code's own figure at list price.
+type Usage struct {
+	Input         int64    `json:"input_tokens"`
+	Output        int64    `json:"output_tokens"`
+	CacheRead     int64    `json:"cache_read_input_tokens"`
+	CacheCreation int64    `json:"cache_creation_input_tokens"`
+	CostUSD       float64  `json:"cost_usd"`
+	Models        []string `json:"models"`
+	Turns         int      `json:"turns"` // the last result's turns: the main thread's last reply
+}
+
+// Total is every token processed: input, output and cache.
+func (u Usage) Total() int64 { return u.Input + u.Output + u.CacheRead + u.CacheCreation }
+
+// readUsage reads a result message's modelUsage.
+func readUsage(line []byte) *Usage {
+	var m struct {
+		Cost   float64 `json:"total_cost_usd"`
+		Turns  int     `json:"num_turns"`
+		Models map[string]struct {
+			Input         int64   `json:"inputTokens"`
+			Output        int64   `json:"outputTokens"`
+			CacheRead     int64   `json:"cacheReadInputTokens"`
+			CacheCreation int64   `json:"cacheCreationInputTokens"`
+			Cost          float64 `json:"costUSD"`
+		} `json:"modelUsage"`
+	}
+	if json.Unmarshal(line, &m) != nil || len(m.Models) == 0 {
+		return nil
+	}
+	u := &Usage{CostUSD: m.Cost, Turns: m.Turns}
+	for name, mu := range m.Models {
+		u.Models = append(u.Models, name)
+		u.Input += mu.Input
+		u.Output += mu.Output
+		u.CacheRead += mu.CacheRead
+		u.CacheCreation += mu.CacheCreation
+	}
+	sort.Strings(u.Models)
+	return u
 }
 
 // fileTools are the tools whose file_path names a file.
@@ -98,6 +143,9 @@ func ReadTranscript(r io.Reader, repo string, parts []string) (*Transcript, erro
 			}
 		case m.Type == "result":
 			t.Result = m.Result
+			if u := readUsage(sc.Bytes()); u != nil {
+				t.Usage = u
+			}
 		case m.Type == "assistant" || m.Type == "user":
 			var msg struct {
 				Content []struct {

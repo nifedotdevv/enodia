@@ -29,7 +29,8 @@ const stream = `{"type":"system","subtype":"init"}
 {"type":"assistant","agent_id":"a1","message":{"content":[{"type":"tool_use","id":"t6","name":"Write","input":{"file_path":"/r/src/components/Button.js"}}]}}
 {"type":"user","agent_id":"a1","message":{"content":[{"type":"tool_result","tool_use_id":"t6","content":"ok"}]}}
 not json
-{"type":"result","result":"Done."}
+{"type":"result","result":"Part.","num_turns":3,"total_cost_usd":0.01,"modelUsage":{"claude-haiku-5-5":{"inputTokens":5,"outputTokens":50,"cacheReadInputTokens":500,"cacheCreationInputTokens":100,"costUSD":0.01}}}
+{"type":"result","result":"Done.","num_turns":1,"total_cost_usd":0.03,"modelUsage":{"claude-haiku-5-5":{"inputTokens":10,"outputTokens":200,"cacheReadInputTokens":1000,"cacheCreationInputTokens":300,"costUSD":0.025},"claude-other":{"inputTokens":1,"outputTokens":2,"cacheReadInputTokens":3,"cacheCreationInputTokens":4,"costUSD":0.005}}}
 `
 
 func TestReadTranscript(t *testing.T) {
@@ -51,6 +52,11 @@ func TestReadTranscript(t *testing.T) {
 	}
 	if tr.Denied["Bash"] != 1 || tr.Result != "Done." {
 		t.Errorf("denied %v, result %q", tr.Denied, tr.Result)
+	}
+	// The last result's totals, summed over the models.
+	if u := tr.Usage; u == nil || u.Input != 11 || u.Output != 202 || u.CacheRead != 1003 || u.CacheCreation != 304 || u.Total() != 1520 ||
+		u.CostUSD != 0.03 || u.Turns != 1 || !slices.Equal(u.Models, []string{"claude-haiku-5-5", "claude-other"}) {
+		t.Errorf("usage %+v", u)
 	}
 
 	co := tr.Collisions()
