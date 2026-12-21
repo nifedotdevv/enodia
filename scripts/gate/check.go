@@ -37,8 +37,9 @@ type Result struct {
 	HardCoded []string `json:"hard_coded,omitzero"`
 
 	// The Go tasks.
-	Build *BuildResult `json:"build,omitempty"`
-	Props *PropsResult `json:"props,omitempty"`
+	Build    *BuildResult    `json:"build,omitempty"`
+	Props    *PropsResult    `json:"props,omitempty"`
+	Registry *RegistryResult `json:"registry,omitempty"`
 }
 
 // SectionResult is one section's file, and whether index.html loads it.
