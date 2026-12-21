@@ -11,6 +11,11 @@ import (
 // replaces it without reading it, then an Edit of pricing's fails; a
 // hook warns, another blocks; Bash is refused.
 const stream = `{"type":"system","subtype":"init"}
+{"type":"system","subtype":"hook_started","hook_id":"h1","hook_name":"SessionStart:startup","written_at":"2026-12-21T10:00:00.100Z"}
+{"type":"system","subtype":"hook_started","hook_id":"h2","hook_name":"PreToolUse:Read","written_at":"2026-12-21T10:00:00.200Z"}
+{"type":"system","subtype":"hook_response","hook_id":"h2","hook_name":"PreToolUse:Read","output":"","written_at":"2026-12-21T10:00:00.321Z"}
+{"type":"system","subtype":"hook_response","hook_id":"h1","hook_name":"SessionStart:startup","output":"","written_at":"2026-12-21T10:00:00.108Z"}
+{"type":"system","subtype":"hook_response","hook_id":"h9","hook_name":"PreToolUse:Edit","output":"","written_at":"2026-12-21T10:00:00.400Z"}
 {"type":"system","subtype":"task_started","task_id":"a1","description":"Build hero section"}
 {"type":"system","subtype":"task_started","task_id":"a2","description":"Pricing section"}
 {"type":"assistant","agent_id":"a1","message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"/r/src/components/Button.js"}}]}}
@@ -52,6 +57,10 @@ func TestReadTranscript(t *testing.T) {
 	}
 	if tr.Denied["Bash"] != 1 || tr.Result != "Done." {
 		t.Errorf("denied %v, result %q", tr.Denied, tr.Result)
+	}
+	// Hook times, start to response; a response with no start is left out.
+	if len(tr.HookTimes) != 2 || tr.HookTimes[0] != (HookTime{"PreToolUse:Read", 121, "2026-12-21T10:00:00.2Z"}) || tr.HookTimes[1].Ms != 8 {
+		t.Errorf("hook times %+v", tr.HookTimes)
 	}
 	// The last result's totals, summed over the models.
 	if u := tr.Usage; u == nil || u.Input != 11 || u.Output != 202 || u.CacheRead != 1003 || u.CacheCreation != 304 || u.Total() != 1520 ||

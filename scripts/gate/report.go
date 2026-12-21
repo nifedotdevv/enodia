@@ -45,16 +45,18 @@ func readBatch(out string) ([]*Cell, error) {
 	for _, c := range cells {
 		list = append(list, c)
 	}
-	armOrder := func(a string) int {
-		if i := slices.Index(Arms, a); i >= 0 {
-			return i
-		}
-		return len(Arms)
-	}
 	slices.SortFunc(list, func(a, b *Cell) int {
-		return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(armOrder(a.Arm), armOrder(b.Arm)), cmp.Compare(a.Arm, b.Arm))
+		return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(armRank(a.Arm), armRank(b.Arm)), cmp.Compare(a.Arm, b.Arm))
 	})
 	return list, nil
+}
+
+// armRank orders arms as Arms lists them, unknown ones last.
+func armRank(a string) int {
+	if i := slices.Index(Arms, a); i >= 0 {
+		return i
+	}
+	return len(Arms)
 }
 
 // wilson is the Wilson score 95% interval for k successes in n trials.
@@ -170,6 +172,25 @@ func Report(w io.Writer, cells []*Cell) {
 				}
 				return s.Usage.CostUSD
 			}))
+	}
+	fmt.Fprintln(w, "\nHook calls as Claude Code timed them (hook_started to hook_response), all tasks pooled:")
+	fmt.Fprintln(w, "\n| Arm | Calls | p50 | p99 | Max | Over 10 ms | Over 50 ms | Over 200 ms |")
+	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- | --- |")
+	byArm := map[string][]*Latency{}
+	var arms []string
+	for _, c := range cells {
+		if _, ok := byArm[c.Arm]; !ok {
+			arms = append(arms, c.Arm)
+		}
+		for _, r := range c.Runs {
+			byArm[c.Arm] = append(byArm[c.Arm], r.HookLatency)
+		}
+	}
+	slices.SortStableFunc(arms, func(a, b string) int { return cmp.Compare(armRank(a), armRank(b)) })
+	for _, a := range arms {
+		if p := pooled(byArm[a]); p.Calls > 0 {
+			fmt.Fprintf(w, "| %s | %d | %.0f ms | %.0f ms | %.0f ms | %d | %d | %d |\n", a, p.Calls, p.P50, p.P99, p.Max, p.Over10, p.Over50, p.Over200)
+		}
 	}
 	var tests []string
 	for _, base := range cells {

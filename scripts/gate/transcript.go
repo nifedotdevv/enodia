@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Call is one tool call in a session, with its result.
@@ -43,6 +44,16 @@ type Transcript struct {
 	Denied map[string]int `json:"denied"` // tool calls Claude Code's permissions refused, by tool
 	Result string         `json:"result"` // the main thread's final reply
 	Usage  *Usage         `json:"usage,omitempty"`
+	// HookTimes: each hook call's time as Claude Code saw it, from
+	// hook_started to hook_response (written_at, to the millisecond).
+	HookTimes []HookTime `json:"hook_times,omitempty"`
+}
+
+// HookTime is one hook call's time, start to response, in milliseconds.
+type HookTime struct {
+	Name string  `json:"name"`
+	Ms   float64 `json:"ms"`
+	At   string  `json:"at"` // when it started
 }
 
 // Usage is a session's tokens and cost, subagents included, as the last
@@ -105,6 +116,7 @@ func ReadTranscript(r io.Reader, repo string, parts []string) (*Transcript, erro
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	seq := 0
+	started := map[string]time.Time{} // hook_id -> hook_started's written_at
 	for sc.Scan() {
 		var m struct {
 			Type        string          `json:"type"`
@@ -114,12 +126,23 @@ func ReadTranscript(r io.Reader, repo string, parts []string) (*Transcript, erro
 			Description string          `json:"description"`
 			ToolName    string          `json:"tool_name"`
 			HookName    string          `json:"hook_name"`
+			HookID      string          `json:"hook_id"`
+			WrittenAt   time.Time       `json:"written_at"`
 			Output      string          `json:"output"`
 			Result      string          `json:"result"`
 			Message     json.RawMessage `json:"message"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
+		}
+		if m.Type == "system" && m.Subtype == "hook_started" && m.HookID != "" && !m.WrittenAt.IsZero() {
+			started[m.HookID] = m.WrittenAt
+		}
+		if m.Type == "system" && m.Subtype == "hook_response" && !m.WrittenAt.IsZero() {
+			if at, ok := started[m.HookID]; ok {
+				t.HookTimes = append(t.HookTimes, HookTime{Name: m.HookName, Ms: float64(m.WrittenAt.Sub(at).Microseconds()) / 1000, At: at.Format(time.RFC3339Nano)})
+				delete(started, m.HookID)
+			}
 		}
 		switch {
 		case m.Type == "system" && m.Subtype == "task_started":

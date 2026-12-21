@@ -50,6 +50,8 @@ type Summary struct {
 	Denied     map[string]int    `json:"denied"`
 	Calls      int               `json:"tool_calls"`
 	Usage      *Usage            `json:"usage,omitempty"` // tokens and cost
+	// HookLatency: every hook call's time as Claude Code saw it.
+	HookLatency *Latency `json:"hook_latency,omitempty"`
 	// Integration: the worktree arm's merges.
 	Integration *Integration `json:"integration,omitempty"`
 }
@@ -186,6 +188,10 @@ func Summarize(out string) (Summary, error) {
 		return s, err
 	}
 	s.Subagents, s.Calls, s.Denied, s.Usage = len(t.Agents), len(t.Calls), t.Denied, t.Usage
+	if len(t.HookTimes) > 0 {
+		l := latency(t.HookTimes)
+		s.HookLatency = &l
+	}
 	s.Collisions = t.Collisions()
 	s.MCP = map[string]int{}
 	for _, c := range t.Calls {
