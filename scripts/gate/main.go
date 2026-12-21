@@ -15,7 +15,8 @@
 // The task is landing unless -task names another. A run uses project
 // settings only (--setting-sources project,local), no
 // MCP server but Enodia's (--strict-mcp-config), only the tools in Tools,
-// and never Bash (Disallowed).
+// and of Bash only what Claude Code runs without asking (read-only
+// commands).
 package main
 
 import (
