@@ -11,10 +11,10 @@ import (
 	"strings"
 )
 
-// sample is the landing page repository every run starts from.
+// tasks holds each task's starting repository, in tasks/<name>.
 //
-//go:embed all:sample
-var sample embed.FS
+//go:embed all:tasks
+var tasks embed.FS
 
 // Branch is the branch the session works on, so the main checkout is an
 // Enodia agent (the base branch's own worktree is not).
@@ -44,21 +44,21 @@ func gitEnv(out string) ([]string, error) {
 		"GIT_TERMINAL_PROMPT=0", "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config")), nil
 }
 
-// Setup writes the sample into dir, a new folder, and makes it a git
+// Setup writes the landing task into dir, a new folder, and makes it a git
 // repository: one commit on main, then branch site checked out.
 func Setup(dir string, env []string) error {
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("%s already exists", dir)
 	}
-	err := fs.WalkDir(sample, "sample", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(tasks, "tasks/landing", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, strings.TrimPrefix(path, "sample"))
+		target := filepath.Join(dir, strings.TrimPrefix(path, "tasks/landing"))
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		data, err := sample.ReadFile(path)
+		data, err := tasks.ReadFile(path)
 		if err != nil {
 			return err
 		}

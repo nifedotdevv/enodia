@@ -47,7 +47,7 @@ func TestSetup(t *testing.T) {
 		t.Errorf("gate check on the sample: exit %d\n%s%s", code, res.String(), errOut.String())
 	}
 	res.Reset()
-	if code := run([]string{"check", "testdata/solution"}, &res, &errOut); code != 0 || !strings.HasPrefix(res.String(), "pass:") {
+	if code := run([]string{"check", "testdata/landing"}, &res, &errOut); code != 0 || !strings.HasPrefix(res.String(), "pass:") {
 		t.Errorf("gate check on the solution: exit %d\n%s", code, res.String())
 	}
 }

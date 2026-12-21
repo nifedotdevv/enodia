@@ -11,7 +11,7 @@ func TestCompare(t *testing.T) {
 	zero := 0
 	with := Summary{
 		Run: RunInfo{Enodia: true, Seconds: 61, DaemonRSSKB: 14336}, Subagents: 4, Calls: 40,
-		Check:    Check("testdata/solution"),
+		Check:    Check("testdata/landing"),
 		Counters: &daemon.Counters{Warnings: 7, Blocks: 0, EditsAfterWarning: 1}, Messages: 7, Conflicts: &zero,
 		Hooks:    &daemon.HookStats{Calls: 30, P50Ms: 0.1, P99Ms: 0.4},
 		Warnings: []Warning{{ThenChanged: []string{"src/tokens.css"}, ReadFirst: []string{"src/tokens.css"}}},
