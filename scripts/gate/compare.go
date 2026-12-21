@@ -60,6 +60,20 @@ func Compare(w io.Writer, with, without Summary) {
 		return count(len(s.Collisions.Overwrites), s.Collisions.Overwrites)
 	})
 	row("Failed edits", func(s Summary) string { return count(len(s.Collisions.FailedEdits), s.Collisions.FailedEdits) })
+	if with.Integration != nil || without.Integration != nil {
+		row("Worktrees merged (conflicts: merge aborted)", func(s Summary) string {
+			in := s.Integration
+			if in == nil {
+				return "—"
+			}
+			var conflicts []string
+			for b, files := range in.Conflicts {
+				conflicts = append(conflicts, b+": "+strings.Join(files, ", "))
+			}
+			sort.Strings(conflicts)
+			return fmt.Sprintf("%d of %d merged; conflicts %s", len(in.Merged), len(in.Worktrees), count(len(conflicts), conflicts))
+		})
+	}
 	if with.Check.Build != nil || without.Check.Build != nil {
 		row("go build and go vet", func(s Summary) string {
 			if b := s.Check.Build; b != nil {

@@ -50,6 +50,8 @@ type Summary struct {
 	Denied     map[string]int    `json:"denied"`
 	Calls      int               `json:"tool_calls"`
 	Usage      *Usage            `json:"usage,omitempty"` // tokens and cost
+	// Integration: the worktree arm's merges.
+	Integration *Integration `json:"integration,omitempty"`
 }
 
 // hookLine is a daemon log line for a hook call:
@@ -166,6 +168,10 @@ func Summarize(out string) (Summary, error) {
 		return s, err
 	}
 	readJSON("check.json", &s.Check)
+	var in Integration
+	if readJSON("integration.json", &in) == nil {
+		s.Integration = &in
+	}
 	f, err := os.Open(filepath.Join(out, "transcript.jsonl"))
 	if err != nil {
 		return s, err
@@ -233,6 +239,9 @@ func printSummary(w io.Writer, s Summary) {
 		len(files), files, len(s.Collisions.Overwrites), len(s.Collisions.FailedEdits))
 	for _, wn := range s.Warnings {
 		fmt.Fprintf(w, "  %s %s %s %s %s about %v; then changed %v, read first %v\n", wn.Time, wn.Agent, wn.Decision, wn.Tool, wn.File, wn.Files, wn.ThenChanged, wn.ReadFirst)
+	}
+	if in := s.Integration; in != nil {
+		fmt.Fprintf(w, "Worktrees: %d, %d merged, %d with conflicts %v, %d unchanged\n", len(in.Worktrees), len(in.Merged), len(in.Conflicts), in.Conflicts, len(in.Unchanged))
 	}
 	printCheck(w, s.Check)
 }

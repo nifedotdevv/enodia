@@ -84,7 +84,7 @@ func TestSetupRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(out, "repo")
-	if err := Setup(dir, Registry, env); err != nil {
+	if err := Setup(dir, Registry, env, false); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := git(dir, env, "ls-files")

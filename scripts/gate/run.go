@@ -33,6 +33,7 @@ var MCPTools = []string{"mcp__enodia__claim", "mcp__enodia__who_owns", "mcp__eno
 // RunInfo describes one run, saved as run.json.
 type RunInfo struct {
 	Task        string    `json:"task,omitempty"` // "" in runs from before tasks: landing
+	Arm         string    `json:"arm,omitempty"`  // one of Arms; "" in runs from before arms
 	Enodia      bool      `json:"enodia"`
 	Model       string    `json:"model"`
 	Claude      string    `json:"claude_version"`
@@ -86,11 +87,17 @@ func (r *runner) saveJSON(name string, v any) {
 	r.save(name, append(data, '\n'))
 }
 
-// Run does one run into out, a new folder: setup, Enodia (unless
-// without), the session, and the end state. It keeps everything in out.
-func Run(out, bin, model string, task *Task, without bool, timeout time.Duration, log io.Writer) (RunInfo, error) {
-	prompt := task.Prompt("general-purpose", false)
-	info := RunInfo{Task: task.Name, Enodia: !without, Model: model, Prompt: prompt, Tools: append([]string{}, Tools...)}
+// Run does one run of the task in one arm into out, a new folder:
+// setup, Enodia (unless without), the session, the worktrees merged (in
+// the worktree arm) and the end state. It keeps everything in out.
+func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, log io.Writer) (RunInfo, error) {
+	without, worktrees := arm == "without", arm == "worktree"
+	agent := "general-purpose"
+	if worktrees {
+		agent = AgentType
+	}
+	prompt := task.Prompt(agent, worktrees)
+	info := RunInfo{Task: task.Name, Arm: arm, Enodia: !without, Model: model, Prompt: prompt, Tools: append([]string{}, Tools...)}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
 		return info, fmt.Errorf("claude is not on PATH")
@@ -125,7 +132,7 @@ func Run(out, bin, model string, task *Task, without bool, timeout time.Duration
 		}
 	}
 	r.claudeEn = append(r.claudeEn, "HOME="+home)
-	if err := Setup(r.repo, task, env); err != nil {
+	if err := Setup(r.repo, task, env, worktrees); err != nil {
 		return info, err
 	}
 	if v, err := exec.Command(claude, "--version").Output(); err == nil {
@@ -215,7 +222,7 @@ func Run(out, bin, model string, task *Task, without bool, timeout time.Duration
 		}()
 	}
 
-	fmt.Fprintf(log, "gate: running the %s session in %s (Enodia %v, %s)\n", task.Name, r.repo, !without, model)
+	fmt.Fprintf(log, "gate: running the %s session in %s (arm %s, %s)\n", task.Name, r.repo, arm, model)
 	info.Started = time.Now()
 	err = cmd.Run()
 	info.Seconds = time.Since(info.Started).Seconds()
@@ -253,6 +260,9 @@ func Run(out, bin, model string, task *Task, without bool, timeout time.Duration
 	}
 	files, _ := git(r.repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
 	r.save("files.txt", []byte(files))
+	if worktrees {
+		r.saveJSON("integration.json", integrate(r.repo, env))
+	}
 	r.saveJSON("check.json", task.Check(r.repo))
 	r.saveJSON("run.json", info)
 	return info, nil

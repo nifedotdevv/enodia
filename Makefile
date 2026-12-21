@@ -33,7 +33,7 @@ live:
 gate: build
 	@dir="$(GATE_DIR)"; [ -n "$$dir" ] || dir=$$(mktemp -d -t enodia-gate-XXXXXX); \
 	go run ./scripts/gate run "$$dir/with" && \
-	go run ./scripts/gate run -without "$$dir/without" && \
+	go run ./scripts/gate run -arm without "$$dir/without" && \
 	go run ./scripts/gate compare "$$dir/with" "$$dir/without"
 
 lint:

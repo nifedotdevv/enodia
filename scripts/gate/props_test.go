@@ -103,7 +103,7 @@ func TestSetupProps(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(out, "repo")
-	if err := Setup(dir, Props, env); err != nil {
+	if err := Setup(dir, Props, env, false); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := git(dir, env, "ls-files")

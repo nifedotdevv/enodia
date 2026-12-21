@@ -1,0 +1,111 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestIntegrate: each subagent worktree's work is committed and merged in
+// branch order; a conflict is recorded and its merge aborted, a worktree
+// with nothing new is left alone, and the main checkout's own changes are
+// committed first.
+func TestIntegrate(t *testing.T) {
+	out := t.TempDir()
+	env, err := gitEnv(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(out, "repo")
+	if err := Setup(repo, Registry, env, true); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := git(repo, env, "ls-files", ".claude")
+	if files != ".claude/agents/part-worker.md\n" {
+		t.Errorf("the agent file is not committed: %q", files)
+	}
+	if n, _ := git(repo, env, "rev-list", "--count", "main"); strings.TrimSpace(n) != "1" {
+		t.Errorf("main has %s commits", n)
+	}
+	wt := map[string]string{}
+	for _, name := range []string{"agent-a", "agent-b", "agent-c"} {
+		wt[name] = filepath.Join(repo, ".claude", "worktrees", name)
+		if _, err := git(repo, env, "worktree", "add", "-q", "-b", "worktree-"+name, wt[name], Branch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg := "plugins/registry.go"
+	edit := func(dir, old, new string) {
+		data, _ := os.ReadFile(filepath.Join(dir, reg))
+		if err := os.WriteFile(filepath.Join(dir, reg), []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit(wt["agent-a"], "\tEcho,\n", "\tEcho,\n\tCount,\n")
+	if _, err := git(wt["agent-a"], env, "commit", "-qam", "count"); err != nil {
+		t.Fatal(err)
+	}
+	edit(wt["agent-b"], "\tEcho,\n", "\tEcho,\n\tReverse,\n") // left uncommitted, and conflicts with a
+	os.WriteFile(filepath.Join(repo, "NOTES.md"), []byte("notes\n"), 0o644)
+
+	in := integrate(repo, env)
+	if again := integrate(repo, env); again.MainDirty || len(again.Committed) != 0 || again.Error != "" {
+		defer t.Errorf("a second integrate found work again: %+v", again)
+	}
+	want := Integration{
+		Worktrees: []string{"worktree-agent-a", "worktree-agent-b", "worktree-agent-c"},
+		Committed: []string{"worktree-agent-b"},
+		Merged:    []string{"worktree-agent-a"},
+		Conflicts: map[string][]string{"worktree-agent-b": {reg}},
+		Unchanged: []string{"worktree-agent-c"},
+		MainDirty: true,
+	}
+	if !reflect.DeepEqual(in, want) {
+		t.Errorf("integration:\n%+v\nwant:\n%+v", in, want)
+	}
+	if st, _ := git(repo, env, "status", "--porcelain", "--", ".", ":(exclude).claude/worktrees"); st != "" {
+		t.Errorf("left unclean:\n%s", st)
+	}
+	if data, _ := os.ReadFile(filepath.Join(repo, reg)); !strings.Contains(string(data), "\tEcho,\n\tCount,\n}") {
+		t.Errorf("a's work was not merged:\n%s", data)
+	}
+	if log, _ := git(repo, env, "log", "--format=%s", "-3"); !strings.HasPrefix(log, "Merge worktree-agent-a\nChanges made in the main checkout\n") {
+		t.Errorf("log:\n%s", log)
+	}
+}
+
+func TestBaseFile(t *testing.T) {
+	for in, want := range map[string]string{
+		".claude/worktrees/agent-a/plugins/registry.go": "plugins/registry.go",
+		"plugins/registry.go":                           "plugins/registry.go",
+		".claude/worktrees/agent-a":                     ".claude/worktrees/agent-a",
+		".claude/agents/part-worker.md":                 ".claude/agents/part-worker.md",
+	} {
+		if got := baseFile(in); got != want {
+			t.Errorf("baseFile(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestCollisionsAcrossWorktrees: two subagents changing their own
+// worktree's copy of a file share it, but neither overwrote the other.
+func TestCollisionsAcrossWorktrees(t *testing.T) {
+	tr := &Transcript{Calls: []*Call{
+		{Agent: "a1", Tool: "Edit", File: ".claude/worktrees/agent-a1/PLUGINS.md", Done: true, Seq: 1},
+		{Agent: "a2", Tool: "Write", File: ".claude/worktrees/agent-a2/PLUGINS.md", Done: true, Seq: 2},
+	}}
+	co := tr.Collisions()
+	if !slices.Equal(co.SharedFiles["PLUGINS.md"], []string{"a1", "a2"}) || len(co.Overwrites) != 0 {
+		t.Errorf("collisions %+v", co)
+	}
+}
+
+func TestArmFlag(t *testing.T) {
+	var out, errOut strings.Builder
+	if code := run([]string{"run", "-arm", "sideways", t.TempDir() + "/x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), `unknown arm "sideways"`) {
+		t.Errorf("unknown arm: exit %d, %q", code, errOut.String())
+	}
+}

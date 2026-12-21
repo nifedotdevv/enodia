@@ -46,8 +46,8 @@ func gitEnv(out string) ([]string, error) {
 
 // Setup writes the task's starting repository into dir, a new folder,
 // and makes it a git repository: one commit on main, then branch site
-// checked out.
-func Setup(dir string, t *Task, env []string) error {
+// checked out. With worktrees the commit also defines AgentType.
+func Setup(dir string, t *Task, env []string, worktrees bool) error {
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("%s already exists", dir)
 	}
@@ -66,6 +66,9 @@ func Setup(dir string, t *Task, env []string) error {
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
+	if err == nil && worktrees {
+		err = writeAgentFile(dir)
+	}
 	if err == nil && t.Module != "" {
 		err = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+t.Module+"\n\ngo 1.22\n"), 0o644)
 	}

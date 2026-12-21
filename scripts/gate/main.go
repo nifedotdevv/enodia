@@ -6,8 +6,8 @@
 //	                   the task's starting repository, in a new folder
 //	gate check [-json] [-task T] DIR
 //	                   the work in DIR against TASK.md (exit 1 if it fails)
-//	gate run [-task T] [-without] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
-//	                   one session, with Enodia unless -without, kept in OUT
+//	gate run [-task T] [-arm with|without|worktree] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	                   one session in one arm (see Arms), kept in OUT
 //	gate summarize OUT a run's numbers, written to OUT/summary.json
 //	gate compare WITH WITHOUT
 //	                   two summarized runs side by side, as a Markdown table
@@ -26,6 +26,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,7 +35,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-without] [-model M] [-timeout D] [-enodia BIN] OUT | gate summarize OUT | gate compare WITH WITHOUT"
+const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-arm A] [-model M] [-timeout D] [-enodia BIN] OUT | gate summarize OUT | gate compare WITH WITHOUT"
 
 // flags is a subcommand's flag set with -task, parsed from args; it
 // returns the task, or nil after printing the usage or the error.
@@ -70,7 +71,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		dir, _ := filepath.Abs(fs.Arg(0))
 		env, err := gitEnv(filepath.Dir(dir))
 		if err == nil {
-			err = Setup(dir, task, env)
+			err = Setup(dir, task, env, false)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "gate:", err)
@@ -96,11 +97,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "run":
-		var without *bool
-		var model, bin *string
+		var arm, model, bin *string
 		var timeout *time.Duration
 		task, fs := flags("run", args[1:], stderr, func(fs *flag.FlagSet) {
-			without = fs.Bool("without", false, "run without Enodia")
+			arm = fs.String("arm", "with", "with Enodia, without it, or worktree: with it, each subagent in its own worktree")
 			model = fs.String("model", "haiku", "Claude Code's model")
 			timeout = fs.Duration("timeout", 30*time.Minute, "how long the session may take")
 			bin = fs.String("enodia", "bin/enodia", "the enodia binary")
@@ -108,9 +108,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if task == nil {
 			return 2
 		}
+		if !slices.Contains(Arms, *arm) {
+			fmt.Fprintf(stderr, "gate: unknown arm %q (arms: %s)\n", *arm, strings.Join(Arms, ", "))
+			return 2
+		}
 		out, _ := filepath.Abs(fs.Arg(0))
 		exe, _ := filepath.Abs(*bin)
-		info, err := Run(out, exe, *model, task, *without, *timeout, stderr)
+		info, err := Run(out, exe, *model, task, *arm, *timeout, stderr)
 		if err != nil {
 			fmt.Fprintln(stderr, "gate:", err)
 			return 1

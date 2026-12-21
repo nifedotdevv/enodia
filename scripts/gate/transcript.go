@@ -249,7 +249,8 @@ func (t *Transcript) Name(agent string) string {
 // Collisions are the ways subagents got in each other's way, from the
 // transcript alone, so a run without Enodia can be measured the same way.
 type Collisions struct {
-	// SharedFiles: each file more than one subagent changed, with who.
+	// SharedFiles: each file more than one subagent changed, with who; in
+	// separate worktrees too (each worktree's copy counts as the file).
 	SharedFiles map[string][]string `json:"shared_files"`
 	// Overwrites: a Write that replaced a file another subagent had
 	// changed, by a subagent that had not read it since that change.
@@ -284,8 +285,8 @@ func (t *Transcript) Collisions() Collisions {
 			if prev := lastChange[c.File]; prev != nil && prev.Agent != c.Agent && c.Tool == "Write" && !readSince[key] {
 				co.Overwrites = append(co.Overwrites, t.Name(c.Agent)+" replaced "+c.File+" after "+t.Name(prev.Agent)+" changed it, without reading it again")
 			}
-			if who := co.SharedFiles[c.File]; !slices.Contains(who, t.Name(c.Agent)) {
-				co.SharedFiles[c.File] = append(who, t.Name(c.Agent))
+			if who := co.SharedFiles[baseFile(c.File)]; !slices.Contains(who, t.Name(c.Agent)) {
+				co.SharedFiles[baseFile(c.File)] = append(who, t.Name(c.Agent))
 			}
 			lastChange[c.File] = c
 			for k := range readSince {
