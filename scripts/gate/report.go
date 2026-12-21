@@ -1,0 +1,191 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Cell is one task in one arm over a batch's runs.
+type Cell struct {
+	Task, Arm string
+	Runs      []Summary
+}
+
+// readBatch reads every summary.json under out/<task>/<arm>/<run>/.
+func readBatch(out string) ([]*Cell, error) {
+	paths, err := filepath.Glob(filepath.Join(out, "*", "*", "*", "summary.json"))
+	if err != nil {
+		return nil, err
+	}
+	cells := map[[2]string]*Cell{}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		var s Summary
+		if err := json.Unmarshal(data, &s); err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		armDir := filepath.Dir(filepath.Dir(p))
+		key := [2]string{filepath.Base(filepath.Dir(armDir)), filepath.Base(armDir)}
+		if cells[key] == nil {
+			cells[key] = &Cell{Task: key[0], Arm: key[1]}
+		}
+		cells[key].Runs = append(cells[key].Runs, s)
+	}
+	var list []*Cell
+	for _, c := range cells {
+		list = append(list, c)
+	}
+	armOrder := func(a string) int {
+		if i := slices.Index(Arms, a); i >= 0 {
+			return i
+		}
+		return len(Arms)
+	}
+	slices.SortFunc(list, func(a, b *Cell) int {
+		return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(armOrder(a.Arm), armOrder(b.Arm)), cmp.Compare(a.Arm, b.Arm))
+	})
+	return list, nil
+}
+
+// wilson is the Wilson score 95% interval for k successes in n trials.
+func wilson(k, n int) (lo, hi float64) {
+	if n == 0 {
+		return 0, 1
+	}
+	const z = 1.959963984540054
+	p, nf := float64(k)/float64(n), float64(n)
+	d := 1 + z*z/nf
+	c := (p + z*z/(2*nf)) / d
+	h := z * math.Sqrt(p*(1-p)/nf+z*z/(4*nf*nf)) / d
+	return math.Max(0, c-h), math.Min(1, c+h)
+}
+
+// fisher is the two-sided Fisher exact p for the 2x2 table
+// [[a, b], [c, d]]: the probability, with the margins fixed, of a table
+// no more likely than this one.
+func fisher(a, b, c, d int) float64 {
+	lf := func(n int) float64 { v, _ := math.Lgamma(float64(n) + 1); return v }
+	r1, r2, c1, n := a+b, c+d, a+c, a+b+c+d
+	prob := func(x int) float64 {
+		return math.Exp(lf(r1) + lf(r2) + lf(c1) + lf(n-c1) - lf(n) - lf(x) - lf(r1-x) - lf(c1-x) - lf(r2-c1+x))
+	}
+	obs := prob(a)
+	p := 0.0
+	for x := max(0, c1-r2); x <= min(r1, c1); x++ {
+		if q := prob(x); q <= obs*(1+1e-7) {
+			p += q
+		}
+	}
+	return math.Min(1, p)
+}
+
+// mean is the average of f over the runs.
+func mean(runs []Summary, f func(Summary) float64) float64 {
+	if len(runs) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, r := range runs {
+		sum += f(r)
+	}
+	return sum / float64(len(runs))
+}
+
+// countRuns is how many runs f holds for.
+func countRuns(runs []Summary, f func(Summary) bool) int {
+	n := 0
+	for _, r := range runs {
+		if f(r) {
+			n++
+		}
+	}
+	return n
+}
+
+func passes(c *Cell) int { return countRuns(c.Runs, func(s Summary) bool { return s.Check.Pass }) }
+
+// Report writes a batch's results as Markdown: per task and arm, the
+// pass rate with its Wilson 95% interval and the means of the run
+// metrics; then, per task, Fisher's exact p for each arm's pass rate
+// against without.
+func Report(w io.Writer, cells []*Cell) {
+	fmt.Fprintln(w, "| Task | Arm | Runs | Passed | Pass rate (95% CI) | Build fails | Overwrites | Failed edits | Merge conflicts | Warnings | Blocks | Retries | Edits after warning | Time (s) | Tokens | Cost |")
+	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+	for _, c := range cells {
+		k, n := passes(c), len(c.Runs)
+		lo, hi := wilson(k, n)
+		builds := "—"
+		if slices.ContainsFunc(c.Runs, func(s Summary) bool { return s.Check.Build != nil }) {
+			builds = fmt.Sprint(countRuns(c.Runs, func(s Summary) bool { return s.Check.Build != nil && !s.Check.Build.Build }))
+		}
+		merges := "—"
+		if c.Arm == "worktree" {
+			merges = fmt.Sprintf("%.1f", mean(c.Runs, func(s Summary) float64 {
+				if s.Integration == nil {
+					return 0
+				}
+				return float64(len(s.Integration.Conflicts))
+			}))
+		}
+		counter := func(f func(Summary) int64) string {
+			if c.Arm == "without" {
+				return "—"
+			}
+			return fmt.Sprintf("%.1f", mean(c.Runs, func(s Summary) float64 {
+				if s.Counters == nil {
+					return 0
+				}
+				return float64(f(s))
+			}))
+		}
+		fmt.Fprintf(w, "| %s | %s | %d | %d | %.0f%% (%.0f–%.0f%%) | %s | %.1f | %.1f | %s | %s | %s | %s | %s | %.0f | %.0f | $%.3f |\n",
+			c.Task, c.Arm, n, k, 100*float64(k)/float64(max(n, 1)), 100*lo, 100*hi, builds,
+			mean(c.Runs, func(s Summary) float64 { return float64(len(s.Collisions.Overwrites)) }),
+			mean(c.Runs, func(s Summary) float64 { return float64(len(s.Collisions.FailedEdits)) }),
+			merges,
+			counter(func(s Summary) int64 { return s.Counters.Warnings }),
+			counter(func(s Summary) int64 { return s.Counters.Blocks }),
+			counter(func(s Summary) int64 { return s.Counters.Retries }),
+			counter(func(s Summary) int64 { return s.Counters.EditsAfterWarning }),
+			mean(c.Runs, func(s Summary) float64 { return s.Run.Seconds }),
+			mean(c.Runs, func(s Summary) float64 {
+				if s.Usage == nil {
+					return 0
+				}
+				return float64(s.Usage.Total())
+			}),
+			mean(c.Runs, func(s Summary) float64 {
+				if s.Usage == nil {
+					return 0
+				}
+				return s.Usage.CostUSD
+			}))
+	}
+	var tests []string
+	for _, base := range cells {
+		if base.Arm != "without" {
+			continue
+		}
+		for _, c := range cells {
+			if c.Task != base.Task || c.Arm == "without" {
+				continue
+			}
+			a, b := passes(c), len(c.Runs)-passes(c)
+			x, y := passes(base), len(base.Runs)-passes(base)
+			tests = append(tests, fmt.Sprintf("- %s: %s %d/%d vs without %d/%d, Fisher's exact p = %.3f", c.Task, c.Arm, a, a+b, x, x+y, fisher(a, b, x, y)))
+		}
+	}
+	if len(tests) > 0 {
+		fmt.Fprintf(w, "\nPass rates against without (two-sided):\n\n%s\n", strings.Join(tests, "\n"))
+	}
+}
