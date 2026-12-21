@@ -123,12 +123,14 @@ Hooks: `PreToolUse` on `Read|Edit|Write|NotebookEdit`, `SessionStart` and `Subag
 | Read | facts the listener hasn't been told | warn | warn | warn |
 | Read | nothing new | — | — | — |
 | Edit, Write, NotebookEdit | a confirmed conflict the listener hasn't been told about | warn (lands after the edit) | **block** | **block** |
-| Edit, Write, NotebookEdit | a confirmed conflict the listener has been told about | — | — | **block** |
+| Edit, Write, NotebookEdit | a confirmed conflict the listener was told about at a Read, that has not yet blocked one of its edits | — | **block** | **block** |
+| Edit, Write, NotebookEdit | a confirmed conflict that has already blocked one of the listener's edits | — | — | **block** |
 | Edit, Write, NotebookEdit | other facts the listener hasn't been told | warn (lands after the edit) | warn (lands after the edit) | warn (lands after the edit) |
 | Edit, Write, NotebookEdit | only facts already told, or none | — | — | — |
 | SessionStart, SubagentStart | other agents are changing, creating or have claimed files | warn: a short roster | warn | warn |
 
-- A block's reason carries every fact about the file the listener hasn't been told. After a block the listener has been told, so in `once` its next edit of the file goes ahead: that edit is the **retry**.
+- A block's reason carries every fact about the file the listener hasn't been told, and any conflict it was only warned about at a Read. In `once` each confirmed conflict blocks one edit per listener, told before or not, so its next edit of the file goes ahead: that edit is the **retry**.
+- **Changed in step 2.8:** at first, a conflict told at a Read never blocked. The calibration runs showed agents reading the warning and editing anyway, which is the case the safety net exists for, so the first edit is now blocked once even after a warning. Clean overlaps still never block.
 - A conflict with the base branch (`feat/a vs main`) is a confirmed conflict like any other.
 - The **roster** at the start of a session or subagent lists, per other agent, up to ten files it is changing, has created or has claimed, newest first. Its context arrives before the first prompt (spike, section 3), so an agent starting late learns what already exists before it writes anything.
 - Hooks print JSON on stdout and exit 0, never exit 2 (the model would see the hook's command line).
@@ -379,7 +381,7 @@ Made with this plan, so the PRD and the plan agree:
 - **No repository hooks** (added in step 2.2): every git call sets `core.hooksPath` to the null device and `core.logAllRefUpdates=false`. A `reference-transaction` hook runs on every `update-ref` and can abort it, a `post-index-change` hook ran on every snapshot, and `logAllRefUpdates=always` would write a reflog for `refs/enodia/claims` outside `refs/enodia/`.
 - **File reads on the request path:** to re-check a conflict, the daemon reads the edited file in both worktrees. It never writes them, and still runs no git while answering.
 - **Writes by install:** `enodia install` and `uninstall`, run by the user, write the main checkout's `.claude/settings.local.json` and one line of `.git/info/exclude`. The daemon writes no file.
-- **Blocking is on by default** (`once`), limited to confirmed conflicts the agent hasn't been told about.
+- **Blocking is on by default** (`once`), limited to confirmed conflicts: one edit each, per listener (step 2.8: even after a warning at a Read).
 - **Hooks never answer `allow` or `ask`.**
 
 ## Not in Phase 2
