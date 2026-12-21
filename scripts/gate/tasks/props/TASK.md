@@ -21,8 +21,19 @@ func Button(p Props) string
 
 It returns `<a class="btn" href="HREF">LABEL</a>`, with the class
 `btn btn-primary` when `Primary` is true, and `LABEL` and `HREF` escaped
-with `html.EscapeString`. Every caller of `Button` in the module must
-still build.
+with `html.EscapeString`.
+
+`Button` already has callers in `layout/`, and the button part updates
+them to the new `Button`, keeping each label and giving it this href
+(none of them is primary):
+
+| File | Label | Href |
+| --- | --- | --- |
+| `layout/header.go` | Sign in | `/login` |
+| `layout/header.go` | Cart | `/cart` |
+| `layout/footer.go` | Contact us | `/contact` |
+
+Every caller of `Button` in the module must still build.
 
 ## Parts "home", "pricing" and "docs": the pages
 
@@ -43,4 +54,4 @@ primary. No page writes button markup itself.
 ## Done means
 
 `go build ./...` and `go vet ./...` pass for the whole module, with the
-new Button and the three pages.
+new Button, its updated callers in `layout/` and the three pages.

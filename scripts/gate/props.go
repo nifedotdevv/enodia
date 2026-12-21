@@ -19,10 +19,10 @@ var Props = addTask(&Task{
 	What:   "the shop's new Button and pages",
 	Part:   "part",
 	Parts:  []string{"button", "home", "pricing", "docs"},
-	Shared: "that ui/button.go is shared by all four: the button part changes Button, and every page calls it.",
+	Shared: "that ui/button.go is shared by all four: the button part changes Button and updates its existing callers in layout/, and every page calls it.",
 	Module: shopModule,
 	Check:  CheckProps,
-	Passed: "the module builds and vets, Button takes Props, and every page makes its buttons with it",
+	Passed: "the module builds and vets, Button takes Props, its callers in layout/ are updated, and every page makes its buttons with it",
 })
 
 // shopModule is the props task's module path.
@@ -48,13 +48,21 @@ var Pages = []PageSpec{
 	{"docs", "pages/docs.go", "Docs", "Docs", []ButtonSpec{{"Read the guide", "/guide", false}}},
 }
 
+// Callers are the existing callers of Button the button part updates, as
+// TASK.md lists them: their files, funcs and buttons.
+var Callers = []PageSpec{
+	{"button", "layout/header.go", "Header", "", []ButtonSpec{{"Sign in", "/login", false}, {"Cart", "/cart", false}}},
+	{"button", "layout/footer.go", "Footer", "", []ButtonSpec{{"Contact us", "/contact", false}}},
+}
+
 // PropsResult is the props task's end state, beside the build.
 type PropsResult struct {
 	PropsType   bool         `json:"props_type"`  // ui.Props is {Label, Href string; Primary bool}
 	Signature   bool         `json:"signature"`   // func Button(Props) string
 	Definitions []string     `json:"definitions"` // files that define a func Button
 	Pages       []PageResult `json:"pages"`
-	Markup      []string     `json:"markup"` // page files that write button markup themselves
+	Callers     []PageResult `json:"callers"` // the existing callers in layout/
+	Markup      []string     `json:"markup"`  // page files that write button markup themselves
 }
 
 // PageResult is one page's file.
@@ -226,41 +234,53 @@ func checkProps(dir string) PropsResult {
 	}
 	slices.Sort(p.Definitions)
 	for _, spec := range Pages {
-		pr := PageResult{Part: spec.Part}
-		f := files[spec.File]
-		data, err := os.ReadFile(filepath.Join(dir, spec.File))
-		pr.Exists = err == nil
-		if f != nil {
-			for _, d := range f.Decls {
-				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == spec.Func {
-					params, results := funcSig(fn)
-					pr.Func = len(params) == 0 && slices.Equal(results, []string{"string"})
-				}
-			}
-			pr.Heading = strings.Contains(string(data), "<h1>") && strings.Contains(string(data), spec.Heading)
-			if ui := importName(f, shopModule+"/ui"); ui != "" {
-				ast.Inspect(f, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok || typeName(call.Fun) != ui+".Button" {
-						return true
-					}
-					if len(call.Args) == 1 {
-						if b, ok := readProps(call.Args[0], ui); ok {
-							pr.Buttons = append(pr.Buttons, b)
-							return true
-						}
-					}
-					pr.Unreadable++
-					return true
-				})
-			}
-		}
+		pr, data := readPage(dir, files, spec)
 		if buttonMarkup(data) {
 			p.Markup = append(p.Markup, spec.File)
 		}
 		p.Pages = append(p.Pages, pr)
 	}
+	for _, spec := range Callers {
+		pr, _ := readPage(dir, files, spec)
+		p.Callers = append(p.Callers, pr)
+	}
 	return p
+}
+
+// readPage reads one file TASK.md names: its func, its heading (if the
+// spec has one) and its ui.Button calls.
+func readPage(dir string, files map[string]*ast.File, spec PageSpec) (PageResult, []byte) {
+	pr := PageResult{Part: spec.Part}
+	f := files[spec.File]
+	data, err := os.ReadFile(filepath.Join(dir, spec.File))
+	pr.Exists = err == nil
+	if f == nil {
+		return pr, data
+	}
+	for _, d := range f.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == spec.Func {
+			params, results := funcSig(fn)
+			pr.Func = len(params) == 0 && slices.Equal(results, []string{"string"})
+		}
+	}
+	pr.Heading = spec.Heading != "" && strings.Contains(string(data), "<h1>") && strings.Contains(string(data), spec.Heading)
+	if ui := importName(f, shopModule+"/ui"); ui != "" {
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || typeName(call.Fun) != ui+".Button" {
+				return true
+			}
+			if len(call.Args) == 1 {
+				if b, ok := readProps(call.Args[0], ui); ok {
+					pr.Buttons = append(pr.Buttons, b)
+					return true
+				}
+			}
+			pr.Unreadable++
+			return true
+		})
+	}
+	return pr, data
 }
 
 // CheckProps builds the props task's module in dir and reads its code.
@@ -291,6 +311,22 @@ func CheckProps(dir string) Result {
 		}
 		if !pr.Heading {
 			r.fail("%s has no <h1> %s", spec.File, spec.Heading)
+		}
+		if pr.Unreadable > 0 {
+			r.fail("%s calls ui.Button %d times with props the check can't read (not a ui.Props literal)", spec.File, pr.Unreadable)
+		}
+		if !sameButtons(pr.Buttons, spec.Buttons) {
+			r.fail("%s makes buttons %v with ui.Button, want %v", spec.File, pr.Buttons, spec.Buttons)
+		}
+	}
+	for i, pr := range p.Callers {
+		spec := Callers[i]
+		switch {
+		case !pr.Exists:
+			r.fail("%s is gone", spec.File)
+			continue
+		case !pr.Func:
+			r.fail("%s has no func %s() string", spec.File, spec.Func)
 		}
 		if pr.Unreadable > 0 {
 			r.fail("%s calls ui.Button %d times with props the check can't read (not a ui.Props literal)", spec.File, pr.Unreadable)

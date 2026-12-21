@@ -39,10 +39,37 @@ func TestPropsSolutionPasses(t *testing.T) {
 			}
 		}
 	}
+	for _, c := range Callers {
+		for _, b := range c.Buttons {
+			if row := "| `" + c.File + "` | " + b.Label + " | `" + b.Href + "` |"; !strings.Contains(string(task), row) {
+				t.Errorf("TASK.md lacks the caller row %q", row)
+			}
+			if data, _ := os.ReadFile("tasks/props/" + c.File); !strings.Contains(string(data), `ui.Button("`+b.Label+`")`) {
+				t.Errorf("tasks/props/%s does not start with Button(%q)", c.File, b.Label)
+			}
+		}
+	}
 }
 
-// TestPropsBuildBreaks: a page still calling Button with a label, the
-// breakage the task is about, fails the build with the compiler's error.
+// TestPropsCallersLeftBehind: Button changed but the callers in layout/
+// left calling it with a label, the cross-file breakage the task is
+// about, fails the build and names each caller.
+func TestPropsCallersLeftBehind(t *testing.T) {
+	header, _ := os.ReadFile("tasks/props/layout/header.go")
+	footer, _ := os.ReadFile("tasks/props/layout/footer.go")
+	r := CheckProps(solution(t, "props", map[string]string{"layout/header.go": string(header), "layout/footer.go": string(footer)}))
+	if r.Pass || r.Build.Build || !strings.Contains(r.Build.BuildOut, "layout/header.go") || !strings.Contains(r.Build.BuildOut, "layout/footer.go") ||
+		!slices.ContainsFunc(r.Failures, func(f string) bool { return strings.HasPrefix(f, "layout/footer.go calls ui.Button 1 times") }) {
+		t.Errorf("pass %v, build %+v, failures %q", r.Pass, r.Build, r.Failures)
+	}
+	r = CheckProps(solution(t, "props", map[string]string{"layout/footer.go": ""}))
+	if !slices.Contains(r.Failures, "layout/footer.go is gone") {
+		t.Errorf("footer deleted: %q", r.Failures)
+	}
+}
+
+// TestPropsBuildBreaks: a page still calling Button with a label fails
+// the build with the compiler's error.
 func TestPropsBuildBreaks(t *testing.T) {
 	r := CheckProps(solution(t, "props", home(`ui.Button("Get started")`)))
 	if r.Pass || r.Build == nil || r.Build.Build || !strings.Contains(r.Build.BuildOut, "pages/home.go") ||
@@ -107,7 +134,7 @@ func TestSetupProps(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, _ := git(dir, env, "ls-files")
-	if want := "TASK.md\ngo.mod\npages/doc.go\nui/button.go\n"; files != want {
+	if want := "TASK.md\ngo.mod\nlayout/footer.go\nlayout/header.go\npages/doc.go\nui/button.go\n"; files != want {
 		t.Errorf("files:\n%s\nwant:\n%s", files, want)
 	}
 	if mod, _ := os.ReadFile(filepath.Join(dir, "go.mod")); !strings.HasPrefix(string(mod), "module example.com/shop\n") {
