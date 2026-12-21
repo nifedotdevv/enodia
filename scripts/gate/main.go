@@ -8,6 +8,9 @@
 //	                   the work in DIR against TASK.md (exit 1 if it fails)
 //	gate run [-task T] [-arm with|without|worktree] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   one session in one arm (see Arms), kept in OUT
+//	gate batch [-tasks landing,props,registry] [-arms with,without,worktree] [-n 10] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	                   n runs of each task in each arm, into OUT/<task>/<arm>/<NN>,
+//	                   arms alternating, runs already summarized skipped
 //	gate report OUT    a batch (OUT/<task>/<arm>/<run>/summary.json)'s pass rates (Wilson 95% CIs, Fisher's exact p) and means
 //	gate summarize OUT a run's numbers, written to OUT/summary.json
 //	gate compare WITH WITHOUT
@@ -22,11 +25,13 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,7 +42,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-arm A] [-model M] [-timeout D] [-enodia BIN] OUT | gate report OUT | gate summarize OUT | gate compare WITH WITHOUT"
+const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-arm A] [-model M] [-timeout D] [-enodia BIN] OUT | gate batch [-tasks T,..] [-arms A,..] [-n N] [-model M] [-timeout D] [-enodia BIN] OUT | gate report OUT | gate summarize OUT | gate compare WITH WITHOUT"
 
 // flags is a subcommand's flag set with -task, parsed from args; it
 // returns the task, or nil after printing the usage or the error.
@@ -128,6 +133,45 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		printSummary(stdout, s)
+		return 0
+	case "batch":
+		fs := flag.NewFlagSet("batch", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		tasks := fs.String("tasks", strings.Join(TaskNames(), ","), "the tasks, comma-separated")
+		arms := fs.String("arms", strings.Join(Arms, ","), "the arms, comma-separated, in odd rounds' order")
+		n := fs.Int("n", 10, "runs of each task in each arm")
+		model := fs.String("model", "haiku", "Claude Code's model")
+		timeout := fs.Duration("timeout", 30*time.Minute, "how long one session may take")
+		bin := fs.String("enodia", "bin/enodia", "the enodia binary")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 1 || *n < 1 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		taskList, armList := strings.Split(*tasks, ","), strings.Split(*arms, ",")
+		for _, t := range taskList {
+			if _, err := FindTask(t); err != nil {
+				fmt.Fprintln(stderr, "gate:", err)
+				return 2
+			}
+		}
+		for _, a := range armList {
+			if !slices.Contains(Arms, a) {
+				fmt.Fprintf(stderr, "gate: unknown arm %q (arms: %s)\n", a, strings.Join(Arms, ", "))
+				return 2
+			}
+		}
+		out, _ := filepath.Abs(fs.Arg(0))
+		exe, _ := filepath.Abs(*bin)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		if err := Batch(ctx, planBatch(out, taskList, armList, *n), exe, *model, *timeout, stderr); err != nil {
+			fmt.Fprintln(stderr, "gate:", err)
+			return 1
+		}
+		cells, err := readBatch(out)
+		if err == nil {
+			Report(stdout, cells)
+		}
 		return 0
 	case "report":
 		if len(args) != 2 {
