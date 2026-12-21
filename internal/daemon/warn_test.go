@@ -64,9 +64,11 @@ func agentCounters(st Status, name string) Counters {
 
 // TestWarnAndBlockOnce, with enodia.enforce at its default (once): B
 // reading the shared file is warned, with the conflict confirmed by the
-// re-check; reading it again says nothing new; B's edit then goes ahead.
-// A, never told, is blocked at its first edit, with the facts as the
-// reason; its retry goes through. Status counts all of it, and the daemon
+// re-check; reading it again says nothing new. B's first edit is still
+// blocked once, repeating the conflict it was warned about (agents carry
+// on past a Read's warning), and its retry goes ahead. A, never told, is
+// blocked at its first edit, with the facts as the reason; its retry goes
+// through. Status counts all of it, and the daemon
 // log has a line per decision.
 func TestWarnAndBlockOnce(t *testing.T) {
 	_, a, b, d := conflictRepo(t, "")
@@ -82,8 +84,12 @@ func TestWarnAndBlockOnce(t *testing.T) {
 	if ans = call(t, d, "session-b", "Read", b); ans.Decision != "" || len(ans.Facts) != 0 {
 		t.Errorf("B reads again: %s, want nothing new", kinds(ans))
 	}
+	ans = call(t, d, "session-b", "Edit", b)
+	if ans.Decision != DecisionBlock || len(ans.Facts) != 1 || ans.Facts[0].Kind != FactConflict || !ans.Facts[0].Told {
+		t.Errorf("B edits after the warning: %s %+v, want a block repeating the told conflict", kinds(ans), ans.Facts)
+	}
 	if ans = call(t, d, "session-b", "Edit", b); ans.Decision != "" {
-		t.Errorf("B edits after the warning: %s, want it to go ahead", kinds(ans))
+		t.Errorf("B retries: %s, want it to go ahead", kinds(ans))
 	}
 
 	ans = call(t, d, "session-a", "Edit", a)
@@ -109,10 +115,10 @@ func TestWarnAndBlockOnce(t *testing.T) {
 	if got, want := agentCounters(st, "feat/a"), (Counters{Blocks: 2, Retries: 1}); got != want {
 		t.Errorf("feat/a counters = %+v, want %+v", got, want)
 	}
-	if got, want := agentCounters(st, "feat/b"), (Counters{Warnings: 1, EditsAfterWarning: 1}); got != want {
+	if got, want := agentCounters(st, "feat/b"), (Counters{Warnings: 1, Blocks: 1, Retries: 1, EditsAfterWarning: 1}); got != want {
 		t.Errorf("feat/b counters = %+v, want %+v", got, want)
 	}
-	if want := (Counters{Warnings: 1, Blocks: 2, Retries: 1, EditsAfterWarning: 1}); st.Daemon.Counters != want || st.Daemon.Enforce != "once" {
+	if want := (Counters{Warnings: 1, Blocks: 3, Retries: 2, EditsAfterWarning: 1}); st.Daemon.Counters != want || st.Daemon.Enforce != "once" {
 		t.Errorf("daemon: enforce %q, counters %+v; want once, %+v", st.Daemon.Enforce, st.Daemon.Counters, want)
 	}
 	logs := d.logs.String()

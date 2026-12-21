@@ -257,8 +257,9 @@ type CheckEdit struct {
 	// Enforce is the daemon's enodia.enforce: off, once or strict.
 	Enforce string `json:"enforce,omitempty"`
 	// Facts are what a warning or block says, about File: every fact the
-	// listener hasn't been told, conflicts first; a strict block also
-	// repeats the confirmed conflicts it was told about (Told set).
+	// listener hasn't been told, conflicts first; a block also repeats
+	// the confirmed conflicts it was told about (Told set): in once those
+	// a Read warned about, in strict every one.
 	Facts []Fact `json:"facts,omitempty"`
 	// Roster answers SessionStart and SubagentStart: per other agent, the
 	// files it is changing, has created or has claimed, newest first.
@@ -295,7 +296,7 @@ type Fact struct {
 	// Enodia saw a deletion), the claim's start for claimed; absent for a
 	// conflict, which was re-checked just now.
 	At   *time.Time `json:"at,omitempty"`
-	Told bool       `json:"told,omitempty"` // told before; only in a strict block
+	Told bool       `json:"told,omitempty"` // told before, at a Read or a block; only in a block
 	// NeverRead: for unread, the caller has not read the file at all.
 	NeverRead bool `json:"never_read,omitempty"`
 	// For an agent known from hooks (a session's main thread or a

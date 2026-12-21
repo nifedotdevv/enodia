@@ -161,9 +161,16 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur 
 	ans.File = file
 	decides := decidesOn(req.Event, req.Tool)
 	// A fact the listener has been told never changes a decision, except a
-	// confirmed conflict in a strict block: only the others are candidates,
-	// and only candidates are re-checked.
-	strictEdit := s.enforceMode() == watcher.EnforceStrict && isEditTool(req.Tool)
+	// blocking fact (confirmed conflict, unread) at an edit: in strict
+	// always, in once until it has blocked one of the listener's edits.
+	// Only candidates are re-checked.
+	mode := s.enforceMode()
+	strictEdit := mode == watcher.EnforceStrict && isEditTool(req.Tool)
+	onceEdit := mode == watcher.EnforceOnce && isEditTool(req.Tool)
+	blocking := func(k factKey) bool {
+		told := s.mem.told(l, k, now)
+		return !told || strictEdit || (onceEdit && !s.mem.wasBlockedOn(l, k, now))
+	}
 	untold := func(k factKey) bool { return decides && !s.mem.told(l, k, now) }
 	if c, ok := s.claims.On(file); ok {
 		cs := s.claimStatus(c)
@@ -195,8 +202,8 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur 
 	// A Write over a sibling's change the writer hasn't read.
 	if decides && req.Tool == "Write" && !creating && cur != nil && s.enforceMode() != watcher.EnforceOff {
 		if c := s.unreadCandidate(req, file, *cur); c != nil {
-			if told := s.mem.told(l, c.key, now); !told || strictEdit {
-				c.told = told
+			if blocking(c.key) {
+				c.told = s.mem.told(l, c.key, now)
 				g.cands = append(g.cands, c)
 			}
 		}
@@ -219,9 +226,9 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur 
 			})
 			if decides && g.caller != nil && (c.A.ID == callerID || c.B.ID == callerID) {
 				k := factKey{FactConflict, conflictAgents(c), f.Path}
-				if told := s.mem.told(l, k, now); !told || strictEdit {
+				if blocking(k) {
 					cand := s.conflictCandidate(g.caller, c, f, from)
-					cand.told = told
+					cand.told = s.mem.told(l, k, now)
 					g.cands = append(g.cands, cand)
 				}
 			}
@@ -437,7 +444,7 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 			if !told && !c.check {
 				continue // forgotten since it was gathered, so it was not re-checked
 			}
-			items = append(items, item{fact: c.fact, key: c.key, told: told, from: c.from, root: c.root})
+			items = append(items, item{fact: c.fact, key: c.key, told: told, blockedOn: s.mem.wasBlockedOn(l, c.key, now), from: c.from, root: c.root})
 		}
 		var say []item
 		decision, say = decide(req.Tool, mode, items)
@@ -459,6 +466,9 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 		}
 		for _, it := range say {
 			l.told[it.key] = true
+			if decision == DecisionBlock && blocks(it.fact.Kind) {
+				l.blockedOn[it.key] = true
+			}
 			f := it.fact
 			f.Told = it.told
 			if it.root != "" {

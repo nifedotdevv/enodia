@@ -54,10 +54,14 @@ type factKey struct {
 
 // listener is what the daemon remembers about one listener.
 type listener struct {
-	told    map[factKey]bool
-	blocked map[string]bool // files whose last edit was blocked: the next edit of one is a retry
-	warned  map[string]bool // files warned about since the listener's last edit of them went ahead
-	seen    time.Time
+	told map[factKey]bool
+	// blockedOn: the blocking facts (conflicts, unread) an edit of this
+	// listener's was blocked for; in once, a fact blocks one edit, told
+	// before or not.
+	blockedOn map[factKey]bool
+	blocked   map[string]bool // files whose last edit was blocked: the next edit of one is a retry
+	warned    map[string]bool // files warned about since the listener's last edit of them went ahead
+	seen      time.Time
 }
 
 // memory is who has been told what, which facts exist, and the counters.
@@ -81,7 +85,7 @@ func newMemory() memory {
 func (m *memory) listener(k listenerKey, now time.Time) *listener {
 	l, ok := m.listeners[k]
 	if !ok {
-		l = &listener{told: map[factKey]bool{}, blocked: map[string]bool{}, warned: map[string]bool{}}
+		l = &listener{told: map[factKey]bool{}, blockedOn: map[factKey]bool{}, blocked: map[string]bool{}, warned: map[string]bool{}}
 		m.listeners[k] = l
 	}
 	l.seen = now
@@ -129,7 +133,14 @@ func (m *memory) note(cur map[factKey]bool, now time.Time) {
 func (m *memory) forget(k factKey) {
 	for _, l := range m.listeners {
 		delete(l.told, k)
+		delete(l.blockedOn, k)
 	}
+}
+
+// wasBlockedOn reports whether an edit of l's was blocked for the fact,
+// as long as l still remembers being told it.
+func (m *memory) wasBlockedOn(l *listener, k factKey, now time.Time) bool {
+	return m.told(l, k, now) && l.blockedOn[k]
 }
 
 // resetSession forgets everything told to a session and its subagents: a
@@ -226,6 +237,7 @@ type item struct {
 	fact       Fact
 	key        factKey
 	told       bool
+	blockedOn  bool   // an edit of the listener's was blocked for it already
 	from, root string // to show the other agent's worktree, if it has one (see candidate)
 }
 
@@ -239,9 +251,11 @@ func blocks(kind string) bool { return kind == FactConflict || kind == FactUnrea
 // say:
 //
 //   - a Read with untold facts warns;
-//   - an edit with an untold conflict, or a Write with an untold unread
-//     fact, blocks, unless enforce is off (then it warns, and the warning
-//     lands after the edit; unread facts are not gathered in off);
+//   - an edit with a conflict, or a Write with an unread fact, that has
+//     not yet blocked one of the listener's edits blocks, told before (at
+//     a Read) or not, unless enforce is off (then untold facts warn, and
+//     the warning lands after the edit; unread facts are not gathered in
+//     off): in once, the retry goes through;
 //   - in strict, an edit with a conflict or unread fact already told
 //     blocks again;
 //   - any other untold facts warn;
@@ -253,7 +267,7 @@ func decide(tool, enforce string, items []item) (string, []item) {
 	if tool != "Read" && !edit {
 		return "", nil
 	}
-	var untold, toldConflicts []item
+	var untold, toldConflicts, toldUnblocked []item
 	conflict := false
 	for _, it := range items {
 		switch {
@@ -262,11 +276,14 @@ func decide(tool, enforce string, items []item) (string, []item) {
 			conflict = conflict || blocks(it.fact.Kind)
 		case blocks(it.fact.Kind):
 			toldConflicts = append(toldConflicts, it)
+			if !it.blockedOn {
+				toldUnblocked = append(toldUnblocked, it)
+			}
 		}
 	}
 	switch {
-	case edit && conflict && enforce != watcher.EnforceOff:
-		return DecisionBlock, untold
+	case edit && (conflict || len(toldUnblocked) > 0) && enforce != watcher.EnforceOff:
+		return DecisionBlock, append(toldUnblocked, untold...)
 	case edit && enforce == watcher.EnforceStrict && len(toldConflicts) > 0:
 		return DecisionBlock, append(toldConflicts, untold...)
 	case len(untold) > 0:

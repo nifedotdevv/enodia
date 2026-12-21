@@ -29,6 +29,9 @@ func TestDecide(t *testing.T) {
 	unread := func(told bool) item {
 		return item{fact: Fact{Kind: FactUnread, File: "f"}, key: factKey{FactUnread, "b", "f\x00t"}, told: told}
 	}
+	// blocked marks a told blocking fact as having blocked an edit of the
+	// listener's already: the retry.
+	blocked := func(it item) item { it.blockedOn = true; return it }
 	type want struct{ off, once, strict string } // decision and how many facts are said, e.g. "block/2"
 	rows := []struct {
 		name  string
@@ -42,9 +45,13 @@ func TestDecide(t *testing.T) {
 		{"read, no facts", []string{"Read"}, nil, want{"/0", "/0", "/0"}},
 		{"edit, untold conflict", []string{"Edit", "Write", "NotebookEdit"}, []item{conflict(false), changing(false)},
 			want{"warn/2", "block/2", "block/2"}},
-		{"edit, told conflict", []string{"Edit", "Write", "NotebookEdit"}, []item{conflict(true), changing(true)},
+		{"edit, conflict told at a Read, never blocked", []string{"Edit", "Write", "NotebookEdit"}, []item{conflict(true), changing(true)},
+			want{"/0", "block/1", "block/1"}},
+		{"edit, told conflict that blocked an edit (the retry)", []string{"Edit", "Write", "NotebookEdit"}, []item{blocked(conflict(true)), changing(true)},
 			want{"/0", "/0", "block/1"}},
-		{"edit, told conflict and an untold change", []string{"Edit"}, []item{conflict(true), changing(false)},
+		{"edit, conflict told at a Read and an untold change", []string{"Edit"}, []item{conflict(true), changing(false)},
+			want{"warn/1", "block/2", "block/2"}},
+		{"edit, the retry, with an untold change", []string{"Edit"}, []item{blocked(conflict(true)), changing(false)},
 			want{"warn/1", "warn/1", "block/2"}},
 		{"edit, other untold facts", []string{"Edit", "Write", "NotebookEdit"}, []item{changing(false), claimed(false)},
 			want{"warn/2", "warn/2", "warn/2"}},
@@ -52,7 +59,7 @@ func TestDecide(t *testing.T) {
 		{"edit, no facts", []string{"Edit"}, nil, want{"/0", "/0", "/0"}},
 		{"write over a sibling's unread change", []string{"Write"}, []item{unread(false), changing(false)},
 			want{"warn/2", "block/2", "block/2"}},
-		{"write, unread already told (the retry)", []string{"Write"}, []item{unread(true), changing(true)},
+		{"write, unread already told (the retry)", []string{"Write"}, []item{blocked(unread(true)), changing(true)},
 			want{"/0", "/0", "block/1"}},
 		{"other tools never decide", []string{"Bash", "Grep", ""}, []item{conflict(false)}, want{"/0", "/0", "/0"}},
 	}
@@ -305,5 +312,24 @@ func TestRecheckConflict(t *testing.T) {
 	}
 	if rc.changing(changeCheck{root: a, file: "new.go", known: true}) {
 		t.Error("an added file that is gone still counts as changing")
+	}
+}
+
+// TestBlockedOnForgotten: a fact forgotten after it has been gone 30 s
+// blocks one edit again when it comes back, as when first told.
+func TestBlockedOnForgotten(t *testing.T) {
+	m := newMemory()
+	t0 := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	k := factKey{FactConflict, "a\x00b", "f"}
+	l := m.listener(listenerKey{"s", ""}, t0)
+	m.note(map[factKey]bool{k: true}, t0)
+	l.told[k], l.blockedOn[k] = true, true
+	if !m.wasBlockedOn(l, k, t0) {
+		t.Fatal("not blocked on after a block")
+	}
+	m.note(map[factKey]bool{}, t0.Add(time.Second))
+	m.note(map[factKey]bool{}, t0.Add(time.Second+forgetAfter))
+	if m.wasBlockedOn(l, k, t0.Add(time.Second+forgetAfter)) || l.blockedOn[k] {
+		t.Error("still blocked on after the fact was forgotten")
 	}
 }
