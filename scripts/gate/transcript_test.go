@@ -33,7 +33,7 @@ not json
 `
 
 func TestReadTranscript(t *testing.T) {
-	tr, err := ReadTranscript(strings.NewReader(stream), "/r")
+	tr, err := ReadTranscript(strings.NewReader(stream), "/r", Sections)
 	if err != nil {
 		t.Fatal(err)
 	}

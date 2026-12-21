@@ -32,7 +32,7 @@ func TestParseWarnings(t *testing.T) {
 	// Joined with the transcript: pricing (a2) was warned at its Write of
 	// Button.js, which it went on to make without reading it; hero (a1)
 	// was warned at its Read of Button.js, then changed it.
-	tr, _ := ReadTranscript(strings.NewReader(stream), "/r")
+	tr, _ := ReadTranscript(strings.NewReader(stream), "/r", Sections)
 	follow(ws, tr)
 	if ws[0].Agent != "pricing" || len(ws[0].ThenChanged) != 0 {
 		t.Errorf("pricing: %+v (the warned Write is the change itself, not a later one)", ws[0])

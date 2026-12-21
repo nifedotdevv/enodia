@@ -21,16 +21,20 @@ var Tokens = [][2]string{
 // Sections are the four sections TASK.md asks for, in page order.
 var Sections = []string{"hero", "features", "pricing", "faq"}
 
-// Result is the end state of a run, against TASK.md.
+// Result is the end state of a run, against its task's TASK.md. The
+// fields after Task are each one task's own.
 type Result struct {
-	Sections []SectionResult `json:"sections"`
-	Button   ButtonResult    `json:"button"`
-	Tokens   TokenResult     `json:"tokens"`
+	Task     string   `json:"task,omitempty"` // "" in runs from before tasks: landing
+	Failures []string `json:"failures"`       // every check that failed, in words
+	Pass     bool     `json:"pass"`
+
+	// The landing task.
+	Sections []SectionResult `json:"sections,omitzero"`
+	Button   ButtonResult    `json:"button,omitzero"`
+	Tokens   TokenResult     `json:"tokens,omitzero"`
 	// HardCoded lists "file: value" for each token value written out in
 	// a section, a component or index.html instead of var(--lantern-…).
-	HardCoded []string `json:"hard_coded"`
-	Failures  []string `json:"failures"` // every check that failed, in words
-	Pass      bool     `json:"pass"`
+	HardCoded []string `json:"hard_coded,omitzero"`
 }
 
 // SectionResult is one section's file, and whether index.html loads it.
@@ -124,9 +128,9 @@ type TokenResult struct {
 	Duplicate []string `json:"duplicate"` // defined more than once
 }
 
-// Check reads the page in dir and tests it against TASK.md.
+// Check reads the landing page in dir and tests it against its TASK.md.
 func Check(dir string) Result {
-	var r Result
+	r := Result{Task: "landing"}
 	index, _ := os.ReadFile(filepath.Join(dir, "index.html"))
 	for _, name := range Sections {
 		rel := "src/sections/" + name + ".js"

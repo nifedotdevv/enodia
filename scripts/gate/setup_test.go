@@ -17,7 +17,7 @@ func TestSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(out, "repo")
-	if err := Setup(dir, env); err != nil {
+	if err := Setup(dir, Landing, env); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := git(dir, env, "branch", "--show-current"); strings.TrimSpace(b) != Branch {
@@ -37,7 +37,7 @@ func TestSetup(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "TASK.md")); !strings.Contains(string(data), "--lantern-flame: #FCA311;") {
 		t.Error("TASK.md lacks the tokens")
 	}
-	if err := Setup(dir, env); err == nil {
+	if err := Setup(dir, Landing, env); err == nil {
 		t.Error("a second setup into the same folder was not refused")
 	}
 	// The untouched sample fails every check that needs work.

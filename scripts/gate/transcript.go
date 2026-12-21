@@ -25,7 +25,7 @@ type Call struct {
 type Agent struct {
 	ID          string `json:"id"`
 	Description string `json:"description"` // its launch description: kept in the scratch folder only
-	Section     string `json:"section"`     // which of Sections it was given, from the description
+	Part        string `json:"part"`        // which of the task's parts it was given, from the description
 }
 
 // HookOutput is what one hook call printed, as Claude Code reports it.
@@ -52,8 +52,9 @@ func changes(tool string) bool {
 	return tool == "Edit" || tool == "MultiEdit" || tool == "Write" || tool == "NotebookEdit"
 }
 
-// ReadTranscript reads a stream-json session whose folder is repo.
-func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
+// ReadTranscript reads a stream-json session whose folder is repo, of a
+// task split into parts.
+func ReadTranscript(r io.Reader, repo string, parts []string) (*Transcript, error) {
 	t := &Transcript{Denied: map[string]int{}}
 	byID := map[string]*Call{}
 	sc := bufio.NewScanner(r)
@@ -77,7 +78,7 @@ func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
 		}
 		switch {
 		case m.Type == "system" && m.Subtype == "task_started":
-			t.Agents = append(t.Agents, Agent{ID: m.TaskID, Description: m.Description, Section: sectionOf(m.Description)})
+			t.Agents = append(t.Agents, Agent{ID: m.TaskID, Description: m.Description, Part: partOf(parts, m.Description)})
 		case m.Type == "system" && m.Subtype == "permission_denied":
 			t.Denied[m.ToolName]++
 		case m.Type == "system" && m.Subtype == "hook_response" && strings.TrimSpace(m.Output) != "":
@@ -173,10 +174,10 @@ func relPath(repo, path string) string {
 	return path
 }
 
-// sectionOf finds which section a launch description names.
-func sectionOf(desc string) string {
+// partOf finds which part a launch description names.
+func partOf(parts []string, desc string) string {
 	d := strings.ToLower(desc)
-	for _, s := range Sections {
+	for _, s := range parts {
 		if strings.Contains(d, s) {
 			return s
 		}
@@ -184,14 +185,14 @@ func sectionOf(desc string) string {
 	return ""
 }
 
-// Name is how a subagent is shown: its section, or its ID.
+// Name is how a subagent is shown: its part, or its ID.
 func (t *Transcript) Name(agent string) string {
 	if agent == "" {
 		return "main thread"
 	}
 	for _, a := range t.Agents {
-		if a.ID == agent && a.Section != "" {
-			return a.Section
+		if a.ID == agent && a.Part != "" {
+			return a.Part
 		}
 	}
 	return agent

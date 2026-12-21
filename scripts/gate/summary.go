@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -169,7 +170,11 @@ func Summarize(out string) (Summary, error) {
 		return s, err
 	}
 	defer f.Close()
-	t, err := ReadTranscript(f, filepath.Join(out, "repo"))
+	task, err := FindTask(cmp.Or(s.Run.Task, "landing"))
+	if err != nil {
+		return s, err
+	}
+	t, err := ReadTranscript(f, filepath.Join(out, "repo"), task.Parts)
 	if err != nil {
 		return s, err
 	}
@@ -209,7 +214,7 @@ func Summarize(out string) (Summary, error) {
 
 // printSummary writes a run's numbers in words.
 func printSummary(w io.Writer, s Summary) {
-	fmt.Fprintf(w, "Enodia %v, %s, %.0f s, %d subagents, %d tool calls\n", s.Run.Enodia, s.Run.Model, s.Run.Seconds, s.Subagents, s.Calls)
+	fmt.Fprintf(w, "%s: Enodia %v, %s, %.0f s, %d subagents, %d tool calls\n", cmp.Or(s.Run.Task, "landing"), s.Run.Enodia, s.Run.Model, s.Run.Seconds, s.Subagents, s.Calls)
 	if s.Counters != nil {
 		fmt.Fprintf(w, "Enodia: %d warnings, %d blocks, %d retries, %d edits after a warning; %d messages in the transcript\n",
 			s.Counters.Warnings, s.Counters.Blocks, s.Counters.Retries, s.Counters.EditsAfterWarning, s.Messages)

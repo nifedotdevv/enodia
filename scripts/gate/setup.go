@@ -44,17 +44,19 @@ func gitEnv(out string) ([]string, error) {
 		"GIT_TERMINAL_PROMPT=0", "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config")), nil
 }
 
-// Setup writes the landing task into dir, a new folder, and makes it a git
-// repository: one commit on main, then branch site checked out.
-func Setup(dir string, env []string) error {
+// Setup writes the task's starting repository into dir, a new folder,
+// and makes it a git repository: one commit on main, then branch site
+// checked out.
+func Setup(dir string, t *Task, env []string) error {
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("%s already exists", dir)
 	}
-	err := fs.WalkDir(tasks, "tasks/landing", func(path string, d fs.DirEntry, err error) error {
+	root := "tasks/" + t.Name
+	err := fs.WalkDir(tasks, root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, strings.TrimPrefix(path, "tasks/landing"))
+		target := filepath.Join(dir, strings.TrimPrefix(path, root))
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
@@ -64,6 +66,9 @@ func Setup(dir string, env []string) error {
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
+	if err == nil && t.Module != "" {
+		err = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+t.Module+"\n\ngo 1.22\n"), 0o644)
+	}
 	if err != nil {
 		return err
 	}
@@ -74,7 +79,7 @@ func Setup(dir string, env []string) error {
 		{"config", "commit.gpgsign", "false"},
 		{"config", "core.autocrlf", "false"},
 		{"add", "-A"},
-		{"commit", "-q", "-m", "The landing page's starting point"},
+		{"commit", "-q", "-m", "The starting point"},
 		{"checkout", "-q", "-b", Branch},
 	} {
 		if _, err := git(dir, env, args...); err != nil {

@@ -17,14 +17,6 @@ import (
 	"github.com/nifedotdevv/enodia/internal/daemon"
 )
 
-// Prompt is the main thread's task, the same with and without Enodia.
-const Prompt = `Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.
-
-1. Read TASK.md.
-2. In ONE message, launch four general-purpose subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are building their sections in this same folder at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.
-3. Wait for all four to finish. Do not write or edit any file yourself.
-4. Reply with one line per subagent saying what it did.`
-
 // Tools are the only tools the session may use; with Enodia, its four
 // MCP tools too.
 var Tools = []string{"Agent", "Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"}
@@ -40,6 +32,7 @@ var MCPTools = []string{"mcp__enodia__claim", "mcp__enodia__who_owns", "mcp__eno
 
 // RunInfo describes one run, saved as run.json.
 type RunInfo struct {
+	Task        string    `json:"task,omitempty"` // "" in runs from before tasks: landing
 	Enodia      bool      `json:"enodia"`
 	Model       string    `json:"model"`
 	Claude      string    `json:"claude_version"`
@@ -95,8 +88,9 @@ func (r *runner) saveJSON(name string, v any) {
 
 // Run does one run into out, a new folder: setup, Enodia (unless
 // without), the session, and the end state. It keeps everything in out.
-func Run(out, bin, model string, without bool, timeout time.Duration, log io.Writer) (RunInfo, error) {
-	info := RunInfo{Enodia: !without, Model: model, Prompt: Prompt, Tools: append([]string{}, Tools...)}
+func Run(out, bin, model string, task *Task, without bool, timeout time.Duration, log io.Writer) (RunInfo, error) {
+	prompt := task.Prompt("general-purpose", false)
+	info := RunInfo{Task: task.Name, Enodia: !without, Model: model, Prompt: prompt, Tools: append([]string{}, Tools...)}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
 		return info, fmt.Errorf("claude is not on PATH")
@@ -131,14 +125,14 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		}
 	}
 	r.claudeEn = append(r.claudeEn, "HOME="+home)
-	if err := Setup(r.repo, env); err != nil {
+	if err := Setup(r.repo, task, env); err != nil {
 		return info, err
 	}
 	if v, err := exec.Command(claude, "--version").Output(); err == nil {
 		info.Claude = strings.TrimSpace(string(v))
 	}
 
-	args := []string{"-p", Prompt, "--setting-sources", "project,local", "--model", model,
+	args := []string{"-p", prompt, "--setting-sources", "project,local", "--model", model,
 		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--strict-mcp-config"}
 	if !without {
 		installed, err := r.enodia("install", "claude-code")
@@ -221,7 +215,7 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		}()
 	}
 
-	fmt.Fprintf(log, "gate: running the session in %s (Enodia %v, %s)\n", r.repo, !without, model)
+	fmt.Fprintf(log, "gate: running the %s session in %s (Enodia %v, %s)\n", task.Name, r.repo, !without, model)
 	info.Started = time.Now()
 	err = cmd.Run()
 	info.Seconds = time.Since(info.Started).Seconds()
@@ -259,7 +253,7 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 	}
 	files, _ := git(r.repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
 	r.save("files.txt", []byte(files))
-	r.saveJSON("check.json", Check(r.repo))
+	r.saveJSON("check.json", task.Check(r.repo))
 	r.saveJSON("run.json", info)
 	return info, nil
 }
