@@ -37,3 +37,18 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+// TestCompareGoTask: a Go task's table has the build row and none of the
+// landing page's.
+func TestCompareGoTask(t *testing.T) {
+	with := Summary{Run: RunInfo{Task: "registry", Enodia: true}, Check: Result{Task: "registry", Pass: true, Build: &BuildResult{Build: true, Vet: true}},
+		Counters: &daemon.Counters{}, Conflicts: new(int)}
+	without := Summary{Run: RunInfo{Task: "registry"}, Check: Result{Task: "registry", Build: &BuildResult{Vet: true}, Failures: []string{"go build ./... fails: x"}}}
+	var b strings.Builder
+	Compare(&b, with, without)
+	if !strings.Contains(b.String(), "| go build and go vet | build yes, vet yes | build **no**, vet yes |") ||
+		!strings.Contains(b.String(), "| End state passes every check | **yes** | **no**: go build ./... fails: x |") ||
+		strings.Contains(b.String(), "Exactly one shared Button") {
+		t.Errorf("table:\n%s", b.String())
+	}
+}
