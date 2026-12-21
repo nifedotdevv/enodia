@@ -714,8 +714,10 @@ func TestHook(t *testing.T) {
 // TestWarnings: what agents see, through the real binary and recorded
 // payloads. With the default enodia.enforce (once): a session starting in
 // B gets a roster; B's Read of the conflicted file is warned with the
-// conflict (re-checked) and A's change; A, never told, is blocked once
-// and its retry goes through; an edit made right after a change, before
+// conflict (re-checked) and A's change, and B's first edit is still
+// blocked once (a Read's warning is easy to carry on past), its retry going
+// through; A, never told, is blocked once and its retry goes through; an
+// edit made right after a change, before
 // the conflict is checked again, is not blocked; status counts it all.
 // Then strict blocks every edit while the conflict lasts, off never
 // blocks, and a clean overlap is never blocked.
@@ -743,6 +745,15 @@ func TestWarnings(t *testing.T) {
 	if o, _ = h.runHook(h.b, read); o != (hookOut{}) {
 		t.Errorf("B reads again: %+v, want nothing", o)
 	}
+	editB := inSession(recordedEdit(t, h.b), "session-b")
+	o, _ = h.runHook(h.b, editB)
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason,
+		"Enodia blocked this edit once: your changes to calc.go conflict with feat/a (content conflict, re-checked just now).") {
+		t.Errorf("B's first edit after the warning: %+v, want a block", c)
+	}
+	if o, _ = h.runHook(h.b, editB); o != (hookOut{}) {
+		t.Errorf("B's retry: %+v, want nothing", o)
+	}
 
 	edit := recordedEdit(t, h.a)
 	o, _ = h.runHook(h.a, edit)
@@ -767,11 +778,11 @@ func TestWarnings(t *testing.T) {
 	}
 
 	st := h.status()
-	if st.Daemon.Enforce != "once" || st.Daemon.Counters.Blocks != 1 || st.Daemon.Counters.Retries != 1 || st.Daemon.Counters.Warnings < 2 {
+	if st.Daemon.Enforce != "once" || st.Daemon.Counters.Blocks != 2 || st.Daemon.Counters.Retries != 2 || st.Daemon.Counters.Warnings < 2 {
 		t.Errorf("status: enforce %q, counters %+v", st.Daemon.Enforce, st.Daemon.Counters)
 	}
 	out, _, _ := h.enodia("status")
-	if !strings.Contains(out, "Warnings (enodia.enforce=once): ") || !strings.Contains(out, "1 block, 1 retry") {
+	if !strings.Contains(out, "Warnings (enodia.enforce=once): ") || !strings.Contains(out, "2 blocks, 2 retries") {
 		t.Errorf("enodia status has no counters line:\n%s", out)
 	}
 	h.down()
