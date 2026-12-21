@@ -103,6 +103,14 @@ func TestCollisionsAcrossWorktrees(t *testing.T) {
 	}
 }
 
+func TestArmEnforce(t *testing.T) {
+	for arm, want := range map[string]string{"with": "once", "worktree": "once", "worktree-strict": "strict"} {
+		if got := armEnforce(arm); got != want {
+			t.Errorf("armEnforce(%q) = %q, want %q", arm, got, want)
+		}
+	}
+}
+
 func TestArmFlag(t *testing.T) {
 	var out, errOut strings.Builder
 	if code := run([]string{"run", "-arm", "sideways", t.TempDir() + "/x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), `unknown arm "sideways"`) {

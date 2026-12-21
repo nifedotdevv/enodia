@@ -34,6 +34,7 @@ type RunInfo struct {
 	Task        string    `json:"task,omitempty"` // "" in runs from before tasks: landing
 	Arm         string    `json:"arm,omitempty"`  // one of Arms; "" in runs from before arms
 	Enodia      bool      `json:"enodia"`
+	Enforce     string    `json:"enforce,omitempty"` // enodia.enforce, with Enodia
 	Model       string    `json:"model"`
 	Claude      string    `json:"claude_version"`
 	Started     time.Time `json:"started"`
@@ -90,7 +91,7 @@ func (r *runner) saveJSON(name string, v any) {
 // setup, Enodia (unless without), the session, the worktrees merged (in
 // the worktree arm) and the end state. It keeps everything in out.
 func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, log io.Writer) (RunInfo, error) {
-	without, worktrees := arm == "without", arm == "worktree"
+	without, worktrees := arm == "without", strings.HasPrefix(arm, "worktree")
 	agent := "general-purpose"
 	if worktrees {
 		agent = AgentType
@@ -141,6 +142,10 @@ func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, 
 	args := []string{"-p", prompt, "--setting-sources", "project,local", "--model", model,
 		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--strict-mcp-config"}
 	if !without {
+		info.Enforce = armEnforce(arm)
+		if _, err := git(r.repo, env, "config", "enodia.enforce", info.Enforce); err != nil {
+			return info, err
+		}
 		installed, err := r.enodia("install", "claude-code")
 		r.save("install.txt", []byte(installed))
 		if err != nil {

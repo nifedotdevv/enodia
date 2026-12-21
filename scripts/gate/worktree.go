@@ -10,8 +10,18 @@ import (
 
 // Arms are the ways a task is run: with Enodia, without it, and with
 // Enodia and every subagent in its own git worktree, merged afterwards,
-// so Enodia's merge checks see real conflicts and can block.
-var Arms = []string{"with", "without", "worktree"}
+// so Enodia's merge checks see real conflicts and can block; that last
+// with enodia.enforce at once (worktree) or strict (worktree-strict).
+var Arms = []string{"with", "without", "worktree", "worktree-strict"}
+
+// armEnforce is the enodia.enforce an arm runs with: once (the default)
+// unless it says strict.
+func armEnforce(arm string) string {
+	if strings.HasSuffix(arm, "-strict") {
+		return "strict"
+	}
+	return "once"
+}
 
 // AgentType is the subagent type the worktree arm launches, defined in
 // the repository's .claude/agents with isolation: worktree.

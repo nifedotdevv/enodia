@@ -129,7 +129,7 @@ func Report(w io.Writer, cells []*Cell) {
 			builds = fmt.Sprint(countRuns(c.Runs, func(s Summary) bool { return s.Check.Build != nil && !s.Check.Build.Build }))
 		}
 		merges := "—"
-		if c.Arm == "worktree" {
+		if strings.HasPrefix(c.Arm, "worktree") {
 			merges = fmt.Sprintf("%.1f", mean(c.Runs, func(s Summary) float64 {
 				if s.Integration == nil {
 					return 0
