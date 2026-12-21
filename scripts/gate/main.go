@@ -6,11 +6,11 @@
 //	                   the task's starting repository, in a new folder
 //	gate check [-json] [-task T] DIR
 //	                   the work in DIR against TASK.md (exit 1 if it fails)
-//	gate run [-task T] [-arm with|without|worktree] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	gate run [-task T] [-arm with|without|worktree|worktree-strict] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   one session in one arm (see Arms), kept in OUT
-//	gate batch [-tasks landing,props,registry] [-arms with,without,worktree] [-n 10] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	gate batch [-tasks landing,props,registry] [-arms with,without,worktree,worktree-strict] [-n 10] [-budget USD] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   n runs of each task in each arm, into OUT/<task>/<arm>/<NN>,
-//	                   arms alternating, runs already summarized skipped
+//	                   arms alternating, runs already summarized skipped, stopping at -budget
 //	gate report OUT    a batch (OUT/<task>/<arm>/<run>/summary.json)'s pass rates (Wilson 95% CIs, Fisher's exact p) and means
 //	gate summarize OUT a run's numbers, written to OUT/summary.json
 //	gate compare WITH WITHOUT
@@ -42,7 +42,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-arm A] [-model M] [-timeout D] [-enodia BIN] OUT | gate batch [-tasks T,..] [-arms A,..] [-n N] [-model M] [-timeout D] [-enodia BIN] OUT | gate report OUT | gate summarize OUT | gate compare WITH WITHOUT"
+const usage = "usage: gate setup [-task T] DIR | gate check [-json] [-task T] DIR | gate run [-task T] [-arm A] [-model M] [-timeout D] [-enodia BIN] OUT | gate batch [-tasks T,..] [-arms A,..] [-n N] [-budget USD] [-model M] [-timeout D] [-enodia BIN] OUT | gate report OUT | gate summarize OUT | gate compare WITH WITHOUT"
 
 // flags is a subcommand's flag set with -task, parsed from args; it
 // returns the task, or nil after printing the usage or the error.
@@ -107,7 +107,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var arm, model, bin *string
 		var timeout *time.Duration
 		task, fs := flags("run", args[1:], stderr, func(fs *flag.FlagSet) {
-			arm = fs.String("arm", "with", "with Enodia, without it, or worktree: with it, each subagent in its own worktree")
+			arm = fs.String("arm", "with", "with Enodia, without it, or worktree or worktree-strict: with it (enforce once or strict), each subagent in its own worktree")
 			model = fs.String("model", "haiku", "Claude Code's model")
 			timeout = fs.Duration("timeout", 30*time.Minute, "how long the session may take")
 			bin = fs.String("enodia", "bin/enodia", "the enodia binary")
@@ -143,6 +143,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		model := fs.String("model", "haiku", "Claude Code's model")
 		timeout := fs.Duration("timeout", 30*time.Minute, "how long one session may take")
 		bin := fs.String("enodia", "bin/enodia", "the enodia binary")
+		budget := fs.Float64("budget", 0, "stop before a run once the batch's runs have cost this many US dollars (0: no limit)")
 		if fs.Parse(args[1:]) != nil || fs.NArg() != 1 || *n < 1 {
 			fmt.Fprintln(stderr, usage)
 			return 2
@@ -164,13 +165,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		exe, _ := filepath.Abs(*bin)
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		if err := Batch(ctx, planBatch(out, taskList, armList, *n), exe, *model, *timeout, stderr); err != nil {
+		err := Batch(ctx, planBatch(out, taskList, armList, *n), exe, *model, *timeout, *budget, stderr)
+		if err != nil {
 			fmt.Fprintln(stderr, "gate:", err)
-			return 1
 		}
-		cells, err := readBatch(out)
-		if err == nil {
+		if cells, rerr := readBatch(out); rerr == nil {
 			Report(stdout, cells)
+		}
+		if err != nil {
+			return 1
 		}
 		return 0
 	case "report":

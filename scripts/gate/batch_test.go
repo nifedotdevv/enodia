@@ -44,11 +44,29 @@ func TestBatch(t *testing.T) {
 		os.MkdirAll(p.Out, 0o755)
 		return os.WriteFile(filepath.Join(p.Out, "summary.json"), []byte("{}"), 0o644)
 	}
-	err := Batch(context.Background(), plan, "enodia", "haiku", time.Minute, io.Discard)
+	err := Batch(context.Background(), plan, "enodia", "haiku", time.Minute, 0, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "props with #2: boom") || !slices.Equal(ran, []string{"without01", "without02", "with02"}) {
 		t.Errorf("err %v, ran %v", err, ran)
 	}
 	if aside, _ := filepath.Glob(plan[1].Out + ".unfinished-*"); len(aside) != 1 {
 		t.Errorf("unfinished run not kept aside: %v", aside)
+	}
+}
+
+// TestBatchBudget: the batch stops before a run once its finished runs
+// have cost the budget.
+func TestBatchBudget(t *testing.T) {
+	out := t.TempDir()
+	plan := planBatch(out, []string{"props"}, []string{"with"}, 3)
+	defer func(f func(context.Context, BatchPlan, string, string, time.Duration, io.Writer) error) { runOne = f }(runOne)
+	ran := 0
+	runOne = func(_ context.Context, p BatchPlan, _, _ string, _ time.Duration, _ io.Writer) error {
+		ran++
+		os.MkdirAll(p.Out, 0o755)
+		return os.WriteFile(filepath.Join(p.Out, "summary.json"), []byte(`{"usage":{"cost_usd":0.03}}`), 0o644)
+	}
+	err := Batch(context.Background(), plan, "enodia", "haiku", time.Minute, 0.05, io.Discard)
+	if !errors.Is(err, ErrBudget) || ran != 2 || !strings.Contains(err.Error(), "$0.060 of $0.05, 1 of 3 runs left") {
+		t.Errorf("err %v, ran %d", err, ran)
 	}
 }

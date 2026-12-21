@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -49,17 +51,44 @@ var runOne = func(ctx context.Context, p BatchPlan, bin, model string, timeout t
 	return err
 }
 
+// ErrBudget stops a batch whose runs have cost as much as it may spend.
+var ErrBudget = errors.New("the batch's budget is spent")
+
+// runCost is a finished run's cost, from its summary.json; ok is false if
+// it has none.
+func runCost(out string) (cost float64, ok bool) {
+	data, err := os.ReadFile(filepath.Join(out, "summary.json"))
+	if err != nil {
+		return 0, false
+	}
+	var s Summary
+	if json.Unmarshal(data, &s) == nil && s.Usage != nil {
+		cost = s.Usage.CostUSD
+	}
+	return cost, true
+}
+
 // Batch runs the plan, skipping runs already summarized. A run left
 // unfinished (a folder with no summary.json) is moved aside, kept with
 // its logs, and done again. It stops at the first run that fails to
-// start or when ctx is done.
-func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout time.Duration, log io.Writer) error {
+// start, when ctx is done, or, with a budget above 0, before a run once
+// the plan's finished runs have cost that much in all (Claude Code's
+// own cost figures).
+func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout time.Duration, budget float64, log io.Writer) error {
 	for i, p := range plan {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if _, err := os.Stat(filepath.Join(p.Out, "summary.json")); err == nil {
+		if _, done := runCost(p.Out); done {
 			continue
+		}
+		spent := 0.0
+		for _, q := range plan {
+			c, _ := runCost(q.Out)
+			spent += c
+		}
+		if budget > 0 && spent >= budget {
+			return fmt.Errorf("%w: $%.3f of $%.2f, %d of %d runs left", ErrBudget, spent, budget, len(plan)-i, len(plan))
 		}
 		if _, err := os.Stat(p.Out); err == nil {
 			aside := fmt.Sprintf("%s.unfinished-%s", p.Out, time.Now().Format("20060102-150405"))
@@ -71,7 +100,7 @@ func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout tim
 		if err := os.MkdirAll(filepath.Dir(p.Out), 0o755); err != nil {
 			return err
 		}
-		fmt.Fprintf(log, "gate: run %d of %d: %s %s #%d (%s)\n", i+1, len(plan), p.Task, p.Arm, p.N, time.Now().Format(time.TimeOnly))
+		fmt.Fprintf(log, "gate: run %d of %d: %s %s #%d (%s, $%.3f spent)\n", i+1, len(plan), p.Task, p.Arm, p.N, time.Now().Format(time.TimeOnly), spent)
 		if err := runOne(ctx, p, bin, model, timeout, log); err != nil {
 			return fmt.Errorf("%s %s #%d: %w", p.Task, p.Arm, p.N, err)
 		}
