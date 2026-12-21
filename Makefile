@@ -26,10 +26,11 @@ e2e:
 live:
 	go test -tags live -count=1 -v ./test/live
 
-# Phase 2's gate demo: one Claude Code session (Haiku) whose four
-# subagents build a landing page in a scratch repository, with Enodia and
-# then without it, compared side by side. Project settings only, no Bash.
-# Everything is kept in GATE_DIR. Needs a signed-in claude; never in CI.
+# The gate: one Claude Code session (Haiku) whose four subagents build
+# the landing page in a scratch repository, with Enodia and then without
+# it, compared side by side (other tasks and arms: go run ./scripts/gate).
+# Project settings only. Everything is kept in GATE_DIR. Needs a
+# signed-in claude; never in CI.
 gate: build
 	@dir="$(GATE_DIR)"; [ -n "$$dir" ] || dir=$$(mktemp -d -t enodia-gate-XXXXXX); \
 	go run ./scripts/gate run "$$dir/with" && \

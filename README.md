@@ -65,7 +65,7 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 | `internal/daemon/` | Long-lived process: runs the watcher, keeps the latest state in memory, serves it over a user-only Unix socket (JSON lines) |
 | `internal/hooks/` | Per-harness hook adapters (Claude Code first); fail open |
 | `internal/mcp/` | MCP server (`enodia mcp`): `claim`, `who_owns`, `peers`, `report_done`, answered by the daemon |
-| `scripts/gate/` | Phase 2's gate demo: four subagents build a landing page with and without Enodia (`make gate`) |
+| `scripts/gate/` | The evaluation tasks (landing page, props, registry): four subagents with Enodia, without it, or in worktrees (`make gate`) |
 | `docs/` | Product and research docs |
 | `web/` | The landing page (Astro, static); see [web/README.md](web/README.md) |
 
