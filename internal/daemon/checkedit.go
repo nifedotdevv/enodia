@@ -208,6 +208,16 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur 
 			}
 		}
 	}
+	// A Write creating a file another worktree has created or claimed.
+	if decides && req.Tool == "Write" && creating && g.caller != nil && mode != watcher.EnforceOff {
+		if root, _ := s.folderOf(req.Path); root == g.caller.root {
+			moreOnce := func(k factKey) bool { return !s.mem.told(l, k, now) || !s.mem.wasBlockedOn(l, k, now) }
+			for _, c := range s.addAddCandidates(req, g.caller, file, from, mode == watcher.EnforceStrict, moreOnce) {
+				c.told = s.mem.told(l, c.key, now)
+				g.cands = append(g.cands, c)
+			}
+		}
+	}
 	sort.Slice(ans.Changes, func(i, j int) bool {
 		a, b := ans.Changes[i].Agent, ans.Changes[j].Agent
 		if a.Name != b.Name {

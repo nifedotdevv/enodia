@@ -55,9 +55,9 @@ type factKey struct {
 // listener is what the daemon remembers about one listener.
 type listener struct {
 	told map[factKey]bool
-	// blockedOn: the blocking facts (conflicts, unread) an edit of this
-	// listener's was blocked for; in once, a fact blocks one edit, told
-	// before or not.
+	// blockedOn: the blocking facts (conflicts, unread, add_add) an edit
+	// of this listener's was blocked for; in once, a fact blocks one edit,
+	// told before or not.
 	blockedOn map[factKey]bool
 	blocked   map[string]bool // files whose last edit was blocked: the next edit of one is a retry
 	warned    map[string]bool // files warned about since the listener's last edit of them went ahead
@@ -242,8 +242,11 @@ type item struct {
 }
 
 // blocks reports whether a fact of this kind can block an edit: a
-// confirmed conflict, or a Write over a sibling's unread change.
-func blocks(kind string) bool { return kind == FactConflict || kind == FactUnread }
+// confirmed conflict, a Write over a sibling's unread change, or a Write
+// creating a file another worktree created or claimed.
+func blocks(kind string) bool {
+	return kind == FactConflict || kind == FactUnread || kind == FactAddAdd
+}
 
 // decide applies the decision table to one PreToolUse call on a file,
 // given the facts about the file that survived the re-check (only
@@ -251,13 +254,14 @@ func blocks(kind string) bool { return kind == FactConflict || kind == FactUnrea
 // say:
 //
 //   - a Read with untold facts warns;
-//   - an edit with a conflict, or a Write with an unread fact, that has
-//     not yet blocked one of the listener's edits blocks, told before (at
-//     a Read) or not, unless enforce is off (then untold facts warn, and
-//     the warning lands after the edit; unread facts are not gathered in
-//     off): in once, the retry goes through;
-//   - in strict, an edit with a conflict or unread fact already told
-//     blocks again;
+//   - an edit with a conflict, or a Write with an unread or add_add
+//     fact, that has not yet blocked one of the listener's edits blocks,
+//     told before (at a Read) or not, unless enforce is off (then untold
+//     facts warn, and the warning lands after the edit; unread and add_add
+//     facts are not gathered in off): in once, the retry goes through;
+//   - in strict, an edit with a conflict, unread or add_add fact already
+//     told blocks again (gather leaves out an add_add fact once the
+//     writer has read the other agent's copy);
 //   - any other untold facts warn;
 //   - otherwise nothing.
 //
@@ -295,7 +299,7 @@ func decide(tool, enforce string, items []item) (string, []item) {
 // kindRank orders facts in what a hook says: conflicts first.
 func kindRank(kind string) int {
 	switch kind {
-	case FactConflict, FactUnread:
+	case FactConflict, FactUnread, FactAddAdd:
 		return 0
 	case FactCreated:
 		return 1

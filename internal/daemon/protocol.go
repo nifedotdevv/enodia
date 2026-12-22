@@ -277,6 +277,13 @@ const (
 	// last read it, or which the caller never read. Only with a Write; it
 	// blocks it once (every time in strict, never in off).
 	FactUnread = "unread"
+	// FactAddAdd: a Write would create the file in the caller's
+	// worktree, which another agent's worktree has created (Change "A")
+	// or claimed (Claim): merging the two would be an add/add conflict.
+	// Only with a Write of a new file; it blocks it once (in strict, a
+	// created file every time until the caller has read the other's copy;
+	// never in off).
+	FactAddAdd = "add_add"
 )
 
 // Fact is one thing another agent, or the base branch, is doing to a
@@ -297,8 +304,12 @@ type Fact struct {
 	// conflict, which was re-checked just now.
 	At   *time.Time `json:"at,omitempty"`
 	Told bool       `json:"told,omitempty"` // told before, at a Read or a block; only in a block
-	// NeverRead: for unread, the caller has not read the file at all.
+	// NeverRead: for unread, the caller has not read the file at all; for
+	// add_add, it has not read the other agent's copy.
 	NeverRead bool `json:"never_read,omitempty"`
+	// ReadCurrent: for add_add, the caller has read the other agent's
+	// copy since its last change (in once, the Write is still blocked once).
+	ReadCurrent bool `json:"read_current,omitempty"`
 	// For an agent known from hooks (a session's main thread or a
 	// subagent): whether it belongs to the listener's session, and works
 	// in the listener's folder.
