@@ -83,7 +83,7 @@ Each step builds on the one before, so they run in order.
 - **File-level claims, two kinds:**
   - *First change:* the first agent whose snapshot changes a file, or whose hook events show it creating or editing the file (step 2.5), owns it until that change is gone (undone, or merged into the base) or the agent is removed. The claim then passes to the next agent still changing the file, if any.
   - *Explicit:* `enodia claim <path>...` run in an agent's worktree, or the MCP `claim` tool (step 2.6). It lasts until `enodia claim --release <path>...`, `report_done` or the agent's removal.
-- **Claims only inform.** They show up in warnings and `enodia status`; a claim alone never blocks an edit.
+- **Claims only inform.** They show up in warnings and `enodia status`; a claim alone never blocks an edit, with one exception from step 2.8: a Write creating a file another agent's worktree has claimed is blocked once (add/add, see step 2.3's table).
 - **`enodia init`** checks git (2.38 or later) and creates the ref if it is missing. Running it twice is safe, and the daemon creates the ref on its first write anyway.
 - **Protocol:** a new `claim` request; `status` gains the claims.
 - **Sync:** all worktrees of a repository share its refs, so every agent on the machine sees one log. Event IDs keep two logs mergeable later. Syncing between machines waits for the team layer, and Enodia never runs fetch or push.
@@ -125,12 +125,16 @@ Hooks: `PreToolUse` on `Read|Edit|Write|NotebookEdit`, `SessionStart` and `Subag
 | Edit, Write, NotebookEdit | a confirmed conflict the listener hasn't been told about | warn (lands after the edit) | **block** | **block** |
 | Edit, Write, NotebookEdit | a confirmed conflict the listener was told about at a Read, that has not yet blocked one of its edits | — | **block** | **block** |
 | Edit, Write, NotebookEdit | a confirmed conflict that has already blocked one of the listener's edits | — | — | **block** |
+| Write (replacing a file) | a sibling sharing the folder changed or created the file since the writer last read it, or the writer never read it (*unread*) | warn the sibling's change | **block** once | **block** until the writer reads it |
+| Write (creating a file) | another agent's worktree has created the file (*add/add*) | warn the other's new file | **block** once | **block** until the writer has read the other's copy |
+| Write (creating a file) | another agent's worktree holds the file's claim, and has not created it | warn the claim | **block** once | **block** once (there is no copy to read) |
 | Edit, Write, NotebookEdit | other facts the listener hasn't been told | warn (lands after the edit) | warn (lands after the edit) | warn (lands after the edit) |
 | Edit, Write, NotebookEdit | only facts already told, or none | — | — | — |
 | SessionStart, SubagentStart | other agents are changing, creating or have claimed files | warn: a short roster | warn | warn |
 
 - A block's reason carries every fact about the file the listener hasn't been told, and any conflict it was only warned about at a Read. In `once` each confirmed conflict blocks one edit per listener, told before or not, so its next edit of the file goes ahead: that edit is the **retry**.
 - **Changed in step 2.8:** at first, a conflict told at a Read never blocked. The calibration runs showed agents reading the warning and editing anyway, which is the case the safety net exists for, so the first edit is now blocked once even after a warning. Clean overlaps still never block.
+- **Added in step 2.8, add/add:** every merge conflict between worktree subagents in the calibration and the first batch runs was add/add: two worktrees creating the same new file. The merge check can only confirm such a conflict after the second Write has made the file, so no edit was ever blocked. A Write that creates a file another agent's worktree has created, or claimed, is now blocked before it runs: once in `once`, the retry going through; in `strict`, until the writer has read the other's copy (a Read or Bash read of that path in the other worktree since its last change), and once for a claim alone. Its reason names the other agent and its worktree and says that merging both would make an add/add conflict. A Write that replaces a file in the writer's own worktree is left to the merge check, and an Edit never creates a file.
 - A conflict with the base branch (`feat/a vs main`) is a confirmed conflict like any other.
 - The **roster** at the start of a session or subagent lists, per other agent, up to ten files it is changing, has created or has claimed, newest first. Its context arrives before the first prompt (spike, section 3), so an agent starting late learns what already exists before it writes anything.
 - Hooks print JSON on stdout and exit 0, never exit 2 (the model would see the hook's command line).
