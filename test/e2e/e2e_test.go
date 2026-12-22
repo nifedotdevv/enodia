@@ -1254,3 +1254,49 @@ func TestBashRead(t *testing.T) {
 		t.Errorf("the daemon log has no Bash read line:\n%s", log)
 	}
 }
+
+// TestAddAddWrite replays, through the real binary and with the default
+// enodia.enforce (once), a recorded subagent Write, moved into worktree
+// agent-b and aimed at a new file that worktree agent-a has already
+// created. Merging both would be an add/add conflict, which the merge
+// check can only confirm after the Write, so the hook denies the Write
+// once before it runs, naming agent-a and its worktree; the retry goes
+// through, and status counts the block and the retry.
+func TestAddAddWrite(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	h.r.Write(h.a, "src/button.js", "export const Button = 1;\n")
+	h.poll("agent-a's new file", time.Now(), func(st daemon.Status) bool {
+		for _, a := range st.Agents {
+			for _, c := range a.Changes {
+				if a.Branch == "feat/a" && c.Kind == "A" && c.Path == "src/button.js" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-2.json", h.b), []byte("src/card.js"), []byte("src/button.js"))
+	o, _ := h.runHook(h.b, write)
+	const want = `Enodia blocked this write once: feat/a (worktree `
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason, want) ||
+		!strings.Contains(c.PermissionDecisionReason, ") has already created src/button.js, which you have not read; last change ") ||
+		!strings.Contains(c.PermissionDecisionReason, "Creating it here too makes an add/add conflict when the worktrees merge.") ||
+		!strings.HasSuffix(c.PermissionDecisionReason, "Read its copy first and build on it, or write a different path; retrying the write will go through.") {
+		t.Fatalf("agent-b's subagent creates agent-a's new file: %+v", c)
+	}
+	retry := bytes.ReplaceAll(write, []byte("toolu_01VoxQbMtSsUyAhRQxKAogxu"), []byte("toolu_e2e_retry"))
+	if o, _ := h.runHook(h.b, retry); o.HookSpecificOutput.PermissionDecision != "" {
+		t.Errorf("the retry: %+v, want it to go through", o.HookSpecificOutput)
+	}
+	st := h.status()
+	if c := st.Daemon.Counters; c.Blocks != 1 || c.Retries != 1 {
+		t.Errorf("counters %+v, want one block and its retry", c)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Write "src/button.js": add_add "feat/a" A "src/button.js": current`) ||
+		!strings.Contains(log, "-> block (enforce once)") {
+		t.Errorf("the daemon log has no add_add block line:\n%s", h.log())
+	}
+}
