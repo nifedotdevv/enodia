@@ -73,7 +73,26 @@ func TestSummarize(t *testing.T) {
 	if s.Counters == nil || s.Counters.Warnings != 2 || s.Conflicts == nil || *s.Conflicts != 0 || s.Messages != 2 || s.Denies != 1 {
 		t.Errorf("summary: counters %+v, conflicts %v, messages %d, denies %d", s.Counters, s.Conflicts, s.Messages, s.Denies)
 	}
+	reads := 0
+	for _, c := range tr(t).Calls {
+		if c.Tool == "Read" {
+			reads++
+		}
+	}
+	if o := s.Overhead; o == nil || o.ToolCalls != s.Calls || o.Reads != reads || reads == 0 || o.WarningsDelivered != s.Messages-s.Denies || o.WallSeconds != 12 {
+		t.Errorf("overhead %+v, want %d calls, %d reads, %d warnings, 12 s", o, s.Calls, reads, s.Messages-s.Denies)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "summary.json")); err != nil {
 		t.Error(err)
 	}
+}
+
+// tr is the test stream's transcript.
+func tr(t *testing.T) *Transcript {
+	t.Helper()
+	tr, err := ReadTranscript(strings.NewReader(stream), "/r", Sections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
 }

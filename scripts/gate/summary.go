@@ -54,6 +54,18 @@ type Summary struct {
 	HookLatency *Latency `json:"hook_latency,omitempty"`
 	// Integration: the worktree arm's merges.
 	Integration *Integration `json:"integration,omitempty"`
+	Overhead    *Overhead    `json:"overhead,omitempty"`
+}
+
+// Overhead is how much work a run took, to set beside its pass rate:
+// what Enodia's warnings and claims cost the agents in calls and time.
+type Overhead struct {
+	ToolCalls int `json:"tool_calls"` // every tool call, the main thread's included
+	Reads     int `json:"reads"`      // Read calls (a file read through Bash is a Bash call)
+	// WarningsDelivered: Enodia's warnings the session received as
+	// context; blocks are counted apart (enodia_denies).
+	WarningsDelivered int     `json:"warnings_delivered"`
+	WallSeconds       float64 `json:"wall_seconds"` // the session's wall time
 }
 
 // hookLine is a daemon log line for a hook call:
@@ -199,14 +211,23 @@ func Summarize(out string) (Summary, error) {
 			s.MCP[strings.TrimPrefix(c.Tool, daemon.MCPToolPrefix)]++
 		}
 	}
+	o := Overhead{ToolCalls: len(t.Calls), WallSeconds: s.Run.Seconds}
+	for _, c := range t.Calls {
+		if c.Tool == "Read" {
+			o.Reads++
+		}
+	}
 	for _, h := range t.Hooks {
 		if strings.Contains(h.Context, "Enodia") || strings.Contains(h.Deny, "Enodia") {
 			s.Messages++
 		}
 		if h.Deny != "" {
 			s.Denies++
+		} else if strings.Contains(h.Context, "Enodia") {
+			o.WarningsDelivered++
 		}
 	}
+	s.Overhead = &o
 	if s.Run.Enodia {
 		var st daemon.Status
 		if readJSON("status-final.json", &st) == nil {
