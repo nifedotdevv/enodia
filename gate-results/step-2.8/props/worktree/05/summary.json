@@ -1,0 +1,322 @@
+{
+  "run": {
+    "task": "props",
+    "arm": "worktree",
+    "enodia": true,
+    "enforce": "once",
+    "model": "haiku",
+    "claude_version": "2.1.355 (Claude Code)",
+    "started": "2026-12-22T20:51:23.361279448+01:00",
+    "seconds": 30.264848444,
+    "exit_code": 0,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)",
+      "mcp__enodia__claim",
+      "mcp__enodia__who_owns",
+      "mcp__enodia__peers",
+      "mcp__enodia__report_done"
+    ],
+    "prompt": "Build the shop's new Button and pages that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per part: button, home, pricing and docs. Tell each one which part it owns, to read TASK.md and follow all of it, that the other three are working on their parts each in its own git worktree, to be merged with the others' afterwards at the same time, and that ui/button.go is shared by all four: the button part changes Button and updates its existing callers in layout/, and every page calls it.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did.",
+    "daemon_rss_kb": 14308,
+    "status_snapshots": 27
+  },
+  "check": {
+    "task": "props",
+    "failures": null,
+    "pass": true,
+    "build": {
+      "build": true,
+      "vet": true
+    },
+    "props": {
+      "props_type": true,
+      "signature": true,
+      "definitions": [
+        "ui/button.go"
+      ],
+      "pages": [
+        {
+          "part": "home",
+          "exists": true,
+          "func": true,
+          "heading": true,
+          "buttons": [
+            {
+              "label": "Get started",
+              "href": "/signup",
+              "primary": true
+            }
+          ]
+        },
+        {
+          "part": "pricing",
+          "exists": true,
+          "func": true,
+          "heading": true,
+          "buttons": [
+            {
+              "label": "Buy now",
+              "href": "/buy",
+              "primary": true
+            },
+            {
+              "label": "Contact sales",
+              "href": "/contact",
+              "primary": false
+            }
+          ]
+        },
+        {
+          "part": "docs",
+          "exists": true,
+          "func": true,
+          "heading": true,
+          "buttons": [
+            {
+              "label": "Read the guide",
+              "href": "/guide",
+              "primary": false
+            }
+          ]
+        }
+      ],
+      "callers": [
+        {
+          "part": "button",
+          "exists": true,
+          "func": true,
+          "heading": false,
+          "buttons": [
+            {
+              "label": "Sign in",
+              "href": "/login",
+              "primary": false
+            },
+            {
+              "label": "Cart",
+              "href": "/cart",
+              "primary": false
+            }
+          ]
+        },
+        {
+          "part": "button",
+          "exists": true,
+          "func": true,
+          "heading": false,
+          "buttons": [
+            {
+              "label": "Contact us",
+              "href": "/contact",
+              "primary": false
+            }
+          ]
+        }
+      ],
+      "markup": null
+    }
+  },
+  "subagents": 4,
+  "counters": {
+    "warnings": 3,
+    "blocks": 0,
+    "retries": 0,
+    "edits_after_warning": 0
+  },
+  "hooks": {
+    "calls": 51,
+    "p50_ms": 0.246,
+    "p99_ms": 2.024,
+    "max_ms": 2.024
+  },
+  "conflicts": 0,
+  "enodia_messages": 3,
+  "enodia_denies": 0,
+  "warnings": [
+    {
+      "time": "2026/12/22 20:51:36",
+      "agent": "docs",
+      "event": "SubagentStart",
+      "files": null,
+      "decision": "warn",
+      "line": "2026/12/22 20:51:36 enodia: hook: 306f4e11-0575-4540-87ee-edda78baf86b/a0e925de357c17dd8 (agent \"site\") SubagentStart: roster of 1 agent, 3 facts -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/22 20:51:39",
+      "agent": "pricing",
+      "event": "PreToolUse",
+      "tool": "Read",
+      "file": "ui/button.go",
+      "files": [
+        "ui/button.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:51:39 enodia: hook: 306f4e11-0575-4540-87ee-edda78baf86b/a0267a49f52ba6735 (agent \"worktree-agent-a0267a49f52ba6735\") PreToolUse Read \"ui/button.go\": changing \"part-worker #7c7a\" M \"ui/button.go\": current; claimed \"part-worker #7c7a\" explicit \"ui/button.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/22 20:51:41",
+      "agent": "docs",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "ui/button.go",
+      "files": [
+        "ui/button.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:51:41 enodia: hook: 306f4e11-0575-4540-87ee-edda78baf86b/a0e925de357c17dd8 (agent \"worktree-agent-a0e925de357c17dd8\") PreToolUse Bash read \"ui/button.go\": changing \"part-worker #7c7a\" M \"ui/button.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    }
+  ],
+  "collisions": {
+    "shared_files": {},
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {
+    "claim": 4,
+    "report_done": 4,
+    "who_owns": 3
+  },
+  "denied": {
+    "Bash": 6
+  },
+  "tool_calls": 40,
+  "usage": {
+    "input_tokens": 54,
+    "output_tokens": 12325,
+    "cache_read_input_tokens": 466597,
+    "cache_creation_input_tokens": 62941,
+    "cost_usd": 0.019941995000000007,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 6
+  },
+  "hook_latency": {
+    "calls": 50,
+    "p50_ms": 20,
+    "p99_ms": 71,
+    "max_ms": 71,
+    "over_10ms": 43,
+    "over_50ms": 1,
+    "over_200ms": 0,
+    "slowest": [
+      {
+        "name": "PreToolUse:mcp__enodia__who_owns",
+        "ms": 71,
+        "at": "2026-12-22T19:51:39.021Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 46,
+        "at": "2026-12-22T19:51:33.239Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 39,
+        "at": "2026-12-22T19:51:40.004Z"
+      },
+      {
+        "name": "PreToolUse:Edit",
+        "ms": 38,
+        "at": "2026-12-22T19:51:38.896Z"
+      },
+      {
+        "name": "PreToolUse:Read",
+        "ms": 34,
+        "at": "2026-12-22T19:51:39.85Z"
+      }
+    ],
+    "ms": [
+      28,
+      30,
+      10,
+      23,
+      46,
+      24,
+      32,
+      16,
+      16,
+      27,
+      11,
+      10,
+      10,
+      20,
+      14,
+      21,
+      21,
+      38,
+      71,
+      10,
+      6,
+      21,
+      16,
+      20,
+      34,
+      39,
+      23,
+      23,
+      10,
+      22,
+      7,
+      11,
+      22,
+      16,
+      29,
+      21,
+      25,
+      16,
+      31,
+      20,
+      16,
+      14,
+      33,
+      24,
+      17,
+      15,
+      19,
+      13,
+      15,
+      15
+    ]
+  },
+  "integration": {
+    "worktrees": [
+      "worktree-agent-a0267a49f52ba6735",
+      "worktree-agent-a058d022f69f57c7a",
+      "worktree-agent-a0e925de357c17dd8",
+      "worktree-agent-ab673c9a5f0dd74eb"
+    ],
+    "committed": [
+      "worktree-agent-a0267a49f52ba6735",
+      "worktree-agent-a058d022f69f57c7a",
+      "worktree-agent-a0e925de357c17dd8",
+      "worktree-agent-ab673c9a5f0dd74eb"
+    ],
+    "merged": [
+      "worktree-agent-a0267a49f52ba6735",
+      "worktree-agent-a058d022f69f57c7a",
+      "worktree-agent-a0e925de357c17dd8",
+      "worktree-agent-ab673c9a5f0dd74eb"
+    ],
+    "conflicts": {},
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 40,
+    "reads": 2,
+    "warnings_delivered": 3,
+    "wall_seconds": 30.264848444
+  }
+}

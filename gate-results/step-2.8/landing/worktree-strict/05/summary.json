@@ -1,0 +1,303 @@
+{
+  "run": {
+    "task": "landing",
+    "arm": "worktree-strict",
+    "enodia": true,
+    "enforce": "strict",
+    "model": "haiku",
+    "claude_version": "2.1.355 (Claude Code)",
+    "started": "2026-12-22T20:49:37.690764542+01:00",
+    "seconds": 50.022025434,
+    "exit_code": 0,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)",
+      "mcp__enodia__claim",
+      "mcp__enodia__who_owns",
+      "mcp__enodia__peers",
+      "mcp__enodia__report_done"
+    ],
+    "prompt": "Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are working on their sections each in its own git worktree, to be merged with the others' afterwards at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did.",
+    "daemon_rss_kb": 14612,
+    "status_snapshots": 37
+  },
+  "check": {
+    "task": "landing",
+    "failures": [
+      "src/sections/pricing.js does not exist",
+      "no file defines the Button component"
+    ],
+    "pass": false,
+    "sections": [
+      {
+        "name": "hero",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "features",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "pricing",
+        "exists": false,
+        "exported": false,
+        "loaded": true
+      },
+      {
+        "name": "faq",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      }
+    ]
+  },
+  "subagents": 4,
+  "counters": {
+    "warnings": 3,
+    "blocks": 0,
+    "retries": 0,
+    "edits_after_warning": 1
+  },
+  "hooks": {
+    "calls": 77,
+    "p50_ms": 0.279,
+    "p99_ms": 2.121,
+    "max_ms": 2.121
+  },
+  "conflicts": 1,
+  "enodia_messages": 3,
+  "enodia_denies": 0,
+  "warnings": [
+    {
+      "time": "2026/12/22 20:49:59",
+      "agent": "pricing",
+      "event": "PreToolUse",
+      "tool": "Write",
+      "file": "src/tokens.css",
+      "files": [
+        "src/tokens.css"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:49:59 enodia: hook: af8841fe-c781-4764-a651-b7bb5d755352/aae3e0f5b9bddfada (agent \"worktree-agent-aae3e0f5b9bddfada\") PreToolUse Write \"src/tokens.css\": claimed \"part-worker #190f\" explicit \"src/tokens.css\": current -\u003e warn (enforce strict)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/22 20:50:00",
+      "agent": "features",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "src/tokens.css",
+      "files": [
+        "src/tokens.css"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:50:00 enodia: hook: af8841fe-c781-4764-a651-b7bb5d755352/a139faec4a3cc190f (agent \"worktree-agent-a139faec4a3cc190f\") PreToolUse Edit \"src/tokens.css\": changing \"part-worker #fada\" M \"src/tokens.css\": current -\u003e warn (enforce strict)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/22 20:50:08",
+      "agent": "pricing",
+      "event": "PreToolUse",
+      "tool": "Read",
+      "file": "index.html",
+      "files": [
+        "index.html"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:50:08 enodia: hook: af8841fe-c781-4764-a651-b7bb5d755352/aae3e0f5b9bddfada (agent \"worktree-agent-aae3e0f5b9bddfada\") PreToolUse Read \"index.html\": changing \"part-worker #190f\" M \"index.html\": current; claimed \"part-worker #190f\" explicit \"index.html\": current -\u003e warn (enforce strict)",
+      "then_changed": null,
+      "read_first": null
+    }
+  ],
+  "collisions": {
+    "shared_files": {
+      "index.html": [
+        "features",
+        "pricing"
+      ],
+      "src/tokens.css": [
+        "pricing",
+        "features"
+      ]
+    },
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {
+    "claim": 5,
+    "peers": 1,
+    "report_done": 2,
+    "who_owns": 4
+  },
+  "denied": {
+    "Bash": 18
+  },
+  "tool_calls": 60,
+  "usage": {
+    "input_tokens": 90,
+    "output_tokens": 26040,
+    "cache_read_input_tokens": 883637,
+    "cache_creation_input_tokens": 79642,
+    "cost_usd": 0.033005994999999996,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 6
+  },
+  "hook_latency": {
+    "calls": 76,
+    "p50_ms": 25,
+    "p99_ms": 136,
+    "max_ms": 136,
+    "over_10ms": 73,
+    "over_50ms": 7,
+    "over_200ms": 0,
+    "slowest": [
+      {
+        "name": "PreToolUse:mcp__enodia__who_owns",
+        "ms": 136,
+        "at": "2026-12-22T19:49:49.846Z"
+      },
+      {
+        "name": "PostToolUse:Agent",
+        "ms": 99,
+        "at": "2026-12-22T19:50:15.315Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 87,
+        "at": "2026-12-22T19:50:13.471Z"
+      },
+      {
+        "name": "PostToolUse:Write",
+        "ms": 64,
+        "at": "2026-12-22T19:50:05.149Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 58,
+        "at": "2026-12-22T19:49:51.464Z"
+      }
+    ],
+    "ms": [
+      30,
+      52,
+      19,
+      17,
+      29,
+      18,
+      25,
+      8,
+      33,
+      19,
+      52,
+      136,
+      26,
+      10,
+      45,
+      58,
+      27,
+      33,
+      34,
+      39,
+      26,
+      26,
+      24,
+      22,
+      23,
+      20,
+      24,
+      16,
+      15,
+      17,
+      22,
+      22,
+      23,
+      15,
+      21,
+      9,
+      16,
+      30,
+      18,
+      25,
+      31,
+      35,
+      64,
+      44,
+      26,
+      28,
+      22,
+      16,
+      39,
+      29,
+      24,
+      31,
+      29,
+      28,
+      11,
+      33,
+      26,
+      15,
+      18,
+      17,
+      40,
+      87,
+      30,
+      25,
+      34,
+      47,
+      33,
+      99,
+      28,
+      15,
+      18,
+      29,
+      14,
+      17,
+      19,
+      14
+    ]
+  },
+  "integration": {
+    "worktrees": [
+      "worktree-agent-a139faec4a3cc190f",
+      "worktree-agent-a5118a8c37e7caf7f",
+      "worktree-agent-aae3e0f5b9bddfada",
+      "worktree-agent-afda425d17011f7b0"
+    ],
+    "committed": [
+      "worktree-agent-a139faec4a3cc190f",
+      "worktree-agent-a5118a8c37e7caf7f",
+      "worktree-agent-aae3e0f5b9bddfada",
+      "worktree-agent-afda425d17011f7b0"
+    ],
+    "merged": [
+      "worktree-agent-a139faec4a3cc190f",
+      "worktree-agent-a5118a8c37e7caf7f",
+      "worktree-agent-afda425d17011f7b0"
+    ],
+    "conflicts": {
+      "worktree-agent-aae3e0f5b9bddfada": [
+        "index.html"
+      ]
+    },
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 60,
+    "reads": 2,
+    "warnings_delivered": 3,
+    "wall_seconds": 50.022025434
+  }
+}
