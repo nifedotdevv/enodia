@@ -41,8 +41,10 @@ func TestReport(t *testing.T) {
 		if pass {
 			p = "true"
 		}
-		write("props/with/0"+string(rune('1'+i))+"/summary.json", `{"run":{"seconds":60},"check":{"pass":`+p+`,"build":{"build":true}},"counters":{"warnings":4,"blocks":1},"usage":{"input_tokens":10,"output_tokens":990,"cost_usd":0.02},"collisions":{"overwrites":[]}}`)
-		write("props/without/0"+string(rune('1'+i))+"/summary.json", `{"run":{"seconds":40},"check":{"pass":false,"build":{"build":false}},"collisions":{"overwrites":["x"]}}`)
+		write("props/with/0"+string(rune('1'+i))+"/summary.json", `{"run":{"seconds":60},"check":{"pass":`+p+`,"build":{"build":true}},"counters":{"warnings":4,"blocks":1},"usage":{"input_tokens":10,"output_tokens":990,"cost_usd":0.02},"collisions":{"overwrites":[]},`+
+			`"overhead":{"tool_calls":60,"reads":12,"warnings_delivered":3,"wall_seconds":60}}`)
+		write("props/without/0"+string(rune('1'+i))+"/summary.json", `{"run":{"seconds":40},"check":{"pass":false,"build":{"build":false}},"collisions":{"overwrites":["x"]},`+
+			`"overhead":{"tool_calls":40,"reads":4,"wall_seconds":40}}`)
 	}
 	write("props/worktree/01/summary.json", `{"check":{"pass":true},"integration":{"conflicts":{"b":["f"]}},"counters":{}}`)
 	cells, err := readBatch(out)
@@ -55,6 +57,9 @@ func TestReport(t *testing.T) {
 		"| props | with | 4 | 3 | 75% (30–95%) | 0 | 0.0 | 0.0 | — | 4.0 | 1.0 | 0.0 | 0.0 | 60 | 1000 | $0.020 |",
 		"| props | without | 4 | 0 | 0% (0–49%) | 4 | 1.0 | 0.0 | — | — | — | — | — | 40 | 0 | $0.000 |",
 		"| props | worktree | 1 | 1 | 100% (21–100%) | — | 0.0 | 0.0 | 1.0 |",
+		"| props | with | 75% (3/4) | 60.0 (×1.50) | 12.0 | 3.0 | 60 (×1.50) |",
+		"| props | without | 0% (0/4) | 40.0 (×1.00) | 4.0 | — | 40 (×1.00) |",
+		"| props | worktree | 100% (1/1) | — | — | — | — |",
 		"- props: with 3/4 vs without 0/4, Fisher's exact p = 0.143",
 		"- props: worktree 1/1 vs without 0/4, Fisher's exact p = 0.200",
 	} {

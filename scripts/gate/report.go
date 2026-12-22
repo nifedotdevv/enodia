@@ -173,6 +173,7 @@ func Report(w io.Writer, cells []*Cell) {
 				return s.Usage.CostUSD
 			}))
 	}
+	overheadTable(w, cells)
 	fmt.Fprintln(w, "\nHook calls as Claude Code timed them (hook_started to hook_response), all tasks pooled:")
 	fmt.Fprintln(w, "\n| Arm | Calls | p50 | p99 | Max | Over 10 ms | Over 50 ms | Over 200 ms |")
 	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -208,5 +209,64 @@ func Report(w io.Writer, cells []*Cell) {
 	}
 	if len(tests) > 0 {
 		fmt.Fprintf(w, "\nPass rates against without (two-sided):\n\n%s\n", strings.Join(tests, "\n"))
+	}
+}
+
+// overheadTable sets each cell's pass rate beside how much work its runs
+// took: means of tool calls, Reads, Enodia warnings delivered and wall
+// time, with tool calls and time also as a ratio to the task's without
+// arm. Only runs whose summary has Overhead count; a cell with none
+// shows dashes.
+func overheadTable(w io.Writer, cells []*Cell) {
+	fmt.Fprintln(w, "\nOverhead beside pass rate (means per run; × is the ratio to without):")
+	fmt.Fprintln(w, "\n| Task | Arm | Pass rate | Tool calls | Reads | Warnings delivered | Wall time (s) |")
+	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- |")
+	type means struct{ calls, reads, warnings, secs float64 }
+	of := func(c *Cell) (means, bool) {
+		var m means
+		n := 0
+		for _, r := range c.Runs {
+			if o := r.Overhead; o != nil {
+				m.calls += float64(o.ToolCalls)
+				m.reads += float64(o.Reads)
+				m.warnings += float64(o.WarningsDelivered)
+				m.secs += o.WallSeconds
+				n++
+			}
+		}
+		if n == 0 {
+			return m, false
+		}
+		f := float64(n)
+		return means{m.calls / f, m.reads / f, m.warnings / f, m.secs / f}, true
+	}
+	without := map[string]means{}
+	for _, c := range cells {
+		if m, ok := of(c); ok && c.Arm == "without" {
+			without[c.Task] = m
+		}
+	}
+	ratio := func(v float64, task string, base func(means) float64) string {
+		b, ok := without[task]
+		if !ok || base(b) == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" (×%.2f)", v/base(b))
+	}
+	for _, c := range cells {
+		k, n := passes(c), len(c.Runs)
+		rate := fmt.Sprintf("%.0f%% (%d/%d)", 100*float64(k)/float64(max(n, 1)), k, n)
+		m, ok := of(c)
+		if !ok {
+			fmt.Fprintf(w, "| %s | %s | %s | — | — | — | — |\n", c.Task, c.Arm, rate)
+			continue
+		}
+		warnings := fmt.Sprintf("%.1f", m.warnings)
+		if c.Arm == "without" {
+			warnings = "—"
+		}
+		fmt.Fprintf(w, "| %s | %s | %s | %.1f%s | %.1f | %s | %.0f%s |\n", c.Task, c.Arm, rate,
+			m.calls, ratio(m.calls, c.Task, func(b means) float64 { return b.calls }), m.reads, warnings,
+			m.secs, ratio(m.secs, c.Task, func(b means) float64 { return b.secs }))
 	}
 }
