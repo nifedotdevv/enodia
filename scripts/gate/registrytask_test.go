@@ -14,7 +14,7 @@ func TestRegistrySolutionPasses(t *testing.T) {
 	if r := CheckRegistry(solution(t, "registry", nil)); !r.Pass {
 		t.Errorf("the reference solution fails: %q", r.Failures)
 	}
-	task, _ := os.ReadFile("tasks/registry/TASK.md")
+	task, _ := os.ReadFile("testdata/tasks/registry/TASK.md")
 	for _, p := range Plugins {
 		if p.Name == "echo" {
 			continue

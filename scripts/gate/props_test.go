@@ -28,7 +28,7 @@ func TestPropsSolutionPasses(t *testing.T) {
 	if r := CheckProps(solution(t, "props", nil)); !r.Pass {
 		t.Errorf("the reference solution fails: %q", r.Failures)
 	}
-	task, _ := os.ReadFile("tasks/props/TASK.md")
+	task, _ := os.ReadFile("testdata/tasks/props/TASK.md")
 	for _, p := range Pages {
 		if !strings.Contains(string(task), "| "+p.Heading+" |") || !strings.Contains(string(task), "`"+p.File+"`") {
 			t.Errorf("TASK.md does not list %s's heading %q", p.File, p.Heading)
@@ -44,8 +44,8 @@ func TestPropsSolutionPasses(t *testing.T) {
 			if row := "| `" + c.File + "` | " + b.Label + " | `" + b.Href + "` |"; !strings.Contains(string(task), row) {
 				t.Errorf("TASK.md lacks the caller row %q", row)
 			}
-			if data, _ := os.ReadFile("tasks/props/" + c.File); !strings.Contains(string(data), `ui.Button("`+b.Label+`")`) {
-				t.Errorf("tasks/props/%s does not start with Button(%q)", c.File, b.Label)
+			if data, _ := os.ReadFile("testdata/tasks/props/" + c.File); !strings.Contains(string(data), `ui.Button("`+b.Label+`")`) {
+				t.Errorf("testdata/tasks/props/%s does not start with Button(%q)", c.File, b.Label)
 			}
 		}
 	}
@@ -55,8 +55,8 @@ func TestPropsSolutionPasses(t *testing.T) {
 // left calling it with a label, the cross-file breakage the task is
 // about, fails the build and names each caller.
 func TestPropsCallersLeftBehind(t *testing.T) {
-	header, _ := os.ReadFile("tasks/props/layout/header.go")
-	footer, _ := os.ReadFile("tasks/props/layout/footer.go")
+	header, _ := os.ReadFile("testdata/tasks/props/layout/header.go")
+	footer, _ := os.ReadFile("testdata/tasks/props/layout/footer.go")
 	r := CheckProps(solution(t, "props", map[string]string{"layout/header.go": string(header), "layout/footer.go": string(footer)}))
 	if r.Pass || r.Build.Build || !strings.Contains(r.Build.BuildOut, "layout/header.go") || !strings.Contains(r.Build.BuildOut, "layout/footer.go") ||
 		!slices.ContainsFunc(r.Failures, func(f string) bool { return strings.HasPrefix(f, "layout/footer.go calls ui.Button 1 times") }) {

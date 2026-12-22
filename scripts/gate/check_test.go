@@ -64,7 +64,7 @@ func TestSolutionPasses(t *testing.T) {
 	if r := Check(page(t, nil)); !r.Pass {
 		t.Errorf("the reference solution fails: %q", r.Failures)
 	}
-	task, _ := os.ReadFile("tasks/landing/TASK.md")
+	task, _ := os.ReadFile("testdata/tasks/landing/TASK.md")
 	for _, tok := range Tokens {
 		if !strings.Contains(string(task), tok[0]+": "+tok[1]+";") {
 			t.Errorf("TASK.md does not list %s: %s", tok[0], tok[1])

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Task is one evaluation task: a starting repository in tasks/<Name>,
+// Task is one evaluation task: a starting repository in testdata/tasks/<Name>,
 // the parts four subagents split it into, and how its end state is
 // checked against its TASK.md.
 type Task struct {
@@ -18,7 +18,7 @@ type Task struct {
 	// need, and how to share them.
 	Shared string
 	// Module is a Go task's module path; Setup writes its go.mod, since a
-	// go.mod under tasks/ would keep the folder out of the embedded files.
+	// go.mod under testdata/tasks/ would keep the folder out of the embedded files.
 	Module string
 	Check  func(dir string) Result
 	Passed string // what a pass means, in a few words

@@ -11,9 +11,10 @@ import (
 	"strings"
 )
 
-// tasks holds each task's starting repository, in tasks/<name>.
+// tasks holds each task's starting repository, in testdata/tasks/<name>,
+// where the go tool ignores its Go files (they build only after Setup).
 //
-//go:embed all:tasks
+//go:embed all:testdata/tasks
 var tasks embed.FS
 
 // Branch is the branch the session works on, so the main checkout is an
@@ -51,7 +52,7 @@ func Setup(dir string, t *Task, env []string, worktrees bool) error {
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("%s already exists", dir)
 	}
-	root := "tasks/" + t.Name
+	root := "testdata/tasks/" + t.Name
 	err := fs.WalkDir(tasks, root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
