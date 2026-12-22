@@ -73,8 +73,11 @@ func runCost(out string) (cost float64, ok bool) {
 // its logs, and done again. It stops at the first run that fails to
 // start, when ctx is done, or, with a budget above 0, before a run once
 // the plan's finished runs have cost that much in all (Claude Code's
-// own cost figures).
-func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout time.Duration, budget float64, log io.Writer) error {
+// own cost figures). With limit above 0 it returns, with nil, before
+// starting a run once it has done limit runs, so a long batch can be done
+// in parts (results saved between them); the next call carries on.
+func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout time.Duration, budget float64, limit int, log io.Writer) error {
+	done := 0
 	for i, p := range plan {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -90,6 +93,11 @@ func Batch(ctx context.Context, plan []BatchPlan, bin, model string, timeout tim
 		if budget > 0 && spent >= budget {
 			return fmt.Errorf("%w: $%.3f of $%.2f, %d of %d runs left", ErrBudget, spent, budget, len(plan)-i, len(plan))
 		}
+		if limit > 0 && done == limit {
+			fmt.Fprintf(log, "gate: stopping after %d runs as asked; %d of %d runs left, $%.3f spent\n", done, len(plan)-i, len(plan), spent)
+			return nil
+		}
+		done++
 		if _, err := os.Stat(p.Out); err == nil {
 			aside := fmt.Sprintf("%s.unfinished-%s", p.Out, time.Now().Format("20060102-150405"))
 			if err := os.Rename(p.Out, aside); err != nil {
