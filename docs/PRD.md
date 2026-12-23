@@ -227,14 +227,16 @@ Each phase ends with a demo that must work before the next phase starts; dates a
 flowchart LR
     P1["1 · Watch<br/>Branch watcher<br/>Overlap detection<br/>enodia status<br/>2 local agents"]
     P2["2 · Coordinate<br/>Claims in git refs<br/>MCP server<br/>Claude Code hooks<br/>In-context warnings<br/>Subagent mode"]
-    P3["3 · Prove<br/>Speculative merge<br/>Breaking changes<br/>Benchmark runs"]
+    P3["3 · Prove<br/>Control arm<br/>Additive merges<br/>Breaking changes<br/>Gate-task benchmarks"]
     P4["4 · Grow<br/>Planner<br/>Opt-in enforcement<br/>More harnesses<br/>Team dashboard"]
     P1 -- "Gate: conflict flagged before merge" --> P2
     P2 -- "Gate: subagents act on warnings" --> P3
-    P3 -- "Gate: beats the baseline on public benchmarks" --> P4
+    P3 -- "Gate: worktrees with Enodia beat worktrees without" --> P4
 ```
 
-Phase 1 alone is a launchable demo: two agents, one about to break the other's work, and Enodia flagging it before the merge. Phase 3's benchmark results double as the launch post and the core of the paper.
+Phase 1 alone is a launchable demo: two agents, one about to break the other's work, and Enodia flagging it before the merge.
+
+Phase 3 changed after Phase 2's evaluation, which showed fewer overwrites and no add/add conflicts but no better pass rate ([Phase 3 plan](phase-3-plan.md)). Its gate is now the gate demo's own tasks: in worktrees, with Enodia, passing more often than in worktrees without it. Public benchmarks move after that, once the gate's tasks show a pass-rate benefit. Their results, not Phase 3's, are then the launch post and the core of the paper.
 
 ## Risks and open questions
 
