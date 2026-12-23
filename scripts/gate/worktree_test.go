@@ -77,6 +77,40 @@ func TestIntegrate(t *testing.T) {
 	}
 }
 
+// TestIntegrateSymlinkedRepo: the repository reached through a symlinked
+// folder (as macOS's temp folder is) still finds its worktrees, which git
+// lists by their resolved paths.
+func TestIntegrateSymlinkedRepo(t *testing.T) {
+	out := t.TempDir()
+	env, err := gitEnv(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(out, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(out, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	repo := filepath.Join(link, "repo")
+	if err := Setup(repo, Registry, env, true); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(repo, ".claude", "worktrees", "agent-a")
+	if _, err := git(repo, env, "worktree", "add", "-q", "-b", "worktree-agent-a", dir, Branch); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "NEW.md"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in := integrate(repo, env)
+	if !slices.Equal(in.Worktrees, []string{"worktree-agent-a"}) || !slices.Equal(in.Merged, []string{"worktree-agent-a"}) || in.Error != "" {
+		t.Errorf("integration through a symlinked folder: %+v", in)
+	}
+}
+
 func TestBaseFile(t *testing.T) {
 	for in, want := range map[string]string{
 		".claude/worktrees/agent-a/plugins/registry.go": "plugins/registry.go",

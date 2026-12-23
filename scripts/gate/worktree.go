@@ -64,6 +64,12 @@ func integrate(repo string, env []string) Integration {
 		in.Error = err.Error()
 		return in
 	}
+	// git lists worktrees with symlinks resolved (macOS's temp folder is
+	// under /var, a link to /private/var): compare resolved paths.
+	root := repo
+	if r, err := filepath.EvalSymlinks(repo); err == nil {
+		root = r
+	}
 	type wt struct{ path, branch string }
 	var wts []wt
 	var cur wt
@@ -74,7 +80,11 @@ func integrate(repo string, env []string) Integration {
 		case strings.HasPrefix(line, "branch "):
 			cur.branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
 		case line == "":
-			if rel, err := filepath.Rel(repo, cur.path); err == nil && strings.HasPrefix(filepath.ToSlash(rel)+"/", worktreePrefix) && cur.branch != "" {
+			path := cur.path
+			if r, err := filepath.EvalSymlinks(path); err == nil {
+				path = r
+			}
+			if rel, err := filepath.Rel(root, path); err == nil && strings.HasPrefix(filepath.ToSlash(rel)+"/", worktreePrefix) && cur.branch != "" {
 				wts = append(wts, cur)
 			}
 			cur = wt{}
