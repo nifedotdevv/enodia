@@ -1,51 +1,51 @@
 | Task | Arm | Runs | Passed | Pass rate (95% CI) | Build fails | Overwrites | Failed edits | Merge conflicts | Warnings | Blocks | Retries | Edits after warning | Time (s) | Tokens | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| landing | with | 7 | 5 | 71% (36–92%) | — | 0.0 | 1.0 | — | 12.3 | 0.1 | 0.0 | 0.6 | 58 | 855457 | $0.028 |
-| landing | without | 7 | 6 | 86% (49–97%) | — | 1.6 | 1.6 | — | — | — | — | — | 46 | 746523 | $0.027 |
-| landing | worktree | 7 | 3 | 43% (16–75%) | — | 0.0 | 3.4 | 0.6 | 7.6 | 3.4 | 3.3 | 1.7 | 117 | 1170616 | $0.038 |
-| landing | worktree-strict | 7 | 1 | 14% (3–51%) | — | 0.0 | 2.9 | 1.4 | 8.4 | 2.9 | 2.0 | 2.3 | 85 | 1086086 | $0.038 |
-| props | with | 7 | 7 | 100% (65–100%) | 0 | 0.0 | 0.0 | — | 3.4 | 0.0 | 0.0 | 0.0 | 35 | 567038 | $0.019 |
-| props | without | 7 | 7 | 100% (65–100%) | 0 | 0.0 | 0.0 | — | — | — | — | — | 33 | 448635 | $0.017 |
-| props | worktree | 7 | 6 | 86% (49–97%) | 0 | 0.0 | 0.3 | 0.0 | 2.3 | 0.0 | 0.0 | 0.0 | 51 | 628678 | $0.021 |
-| props | worktree-strict | 7 | 7 | 100% (65–100%) | 0 | 0.0 | 0.0 | 0.0 | 2.0 | 0.0 | 0.0 | 0.0 | 42 | 606115 | $0.021 |
-| registry | with | 6 | 6 | 100% (61–100%) | 0 | 0.0 | 9.0 | — | 19.5 | 0.0 | 0.0 | 5.5 | 82 | 1288646 | $0.035 |
-| registry | without | 7 | 7 | 100% (65–100%) | 0 | 0.0 | 7.1 | — | — | — | — | — | 119 | 776080 | $0.026 |
-| registry | worktree | 6 | 0 | 0% (0–39%) | 0 | 0.0 | 0.3 | 2.0 | 13.5 | 0.3 | 0.3 | 4.8 | 52 | 752130 | $0.025 |
-| registry | worktree-strict | 6 | 0 | 0% (0–39%) | 0 | 0.0 | 1.0 | 2.0 | 17.3 | 1.0 | 0.7 | 5.3 | 78 | 727698 | $0.026 |
+| landing | with | 9 | 7 | 78% (45–94%) | — | 0.0 | 1.4 | — | 12.1 | 0.6 | 0.0 | 0.4 | 55 | 859410 | $0.029 |
+| landing | without | 9 | 7 | 78% (45–94%) | — | 1.4 | 1.7 | — | — | — | — | — | 46 | 737070 | $0.027 |
+| landing | worktree | 9 | 4 | 44% (19–73%) | — | 0.0 | 3.2 | 0.8 | 7.2 | 3.2 | 2.8 | 1.7 | 106 | 1196996 | $0.038 |
+| landing | worktree-strict | 9 | 2 | 22% (6–55%) | — | 0.0 | 2.7 | 1.1 | 7.4 | 2.7 | 1.6 | 2.0 | 83 | 1088543 | $0.037 |
+| props | with | 8 | 8 | 100% (68–100%) | 0 | 0.0 | 0.0 | — | 3.4 | 0.0 | 0.0 | 0.0 | 34 | 556563 | $0.019 |
+| props | without | 9 | 9 | 100% (70–100%) | 0 | 0.0 | 0.0 | — | — | — | — | — | 32 | 441387 | $0.016 |
+| props | worktree | 8 | 7 | 88% (53–98%) | 0 | 0.0 | 0.2 | 0.0 | 2.1 | 0.0 | 0.0 | 0.0 | 48 | 623751 | $0.021 |
+| props | worktree-strict | 8 | 8 | 100% (68–100%) | 0 | 0.0 | 0.0 | 0.0 | 1.9 | 0.0 | 0.0 | 0.0 | 40 | 596417 | $0.021 |
+| registry | with | 8 | 8 | 100% (68–100%) | 0 | 0.0 | 9.0 | — | 19.0 | 0.0 | 0.0 | 5.8 | 77 | 1255380 | $0.034 |
+| registry | without | 8 | 8 | 100% (68–100%) | 0 | 0.0 | 7.0 | — | — | — | — | — | 112 | 775961 | $0.026 |
+| registry | worktree | 8 | 0 | 0% (0–32%) | 0 | 0.0 | 0.4 | 2.0 | 13.1 | 0.4 | 0.4 | 4.8 | 49 | 761440 | $0.026 |
+| registry | worktree-strict | 8 | 0 | 0% (0–32%) | 0 | 0.0 | 1.4 | 2.0 | 16.5 | 1.4 | 1.0 | 5.1 | 106 | 774771 | $0.026 |
 
 Overhead beside pass rate (means per run; × is the ratio to without):
 
 | Task | Arm | Pass rate | Tool calls | Reads | Warnings delivered | Wall time (s) |
 | --- | --- | --- | --- | --- | --- | --- |
-| landing | with | 71% (5/7) | 61.0 (×1.16) | 12.7 | 10.6 | 58 (×1.27) |
-| landing | without | 86% (6/7) | 52.4 (×1.00) | 17.0 | — | 46 (×1.00) |
-| landing | worktree | 43% (3/7) | 76.1 (×1.45) | 7.6 | 6.9 | 117 (×2.54) |
-| landing | worktree-strict | 14% (1/7) | 70.6 (×1.35) | 6.0 | 7.0 | 85 (×1.85) |
-| props | with | 100% (7/7) | 36.7 (×1.38) | 5.6 | 3.4 | 35 (×1.08) |
-| props | without | 100% (7/7) | 26.6 (×1.00) | 4.9 | — | 33 (×1.00) |
-| props | worktree | 86% (6/7) | 40.0 (×1.51) | 4.0 | 2.1 | 51 (×1.57) |
-| props | worktree-strict | 100% (7/7) | 41.7 (×1.57) | 3.4 | 2.0 | 42 (×1.28) |
-| registry | with | 100% (6/6) | 90.8 (×1.47) | 30.3 | 18.0 | 82 (×0.69) |
-| registry | without | 100% (7/7) | 61.7 (×1.00) | 24.3 | — | 119 (×1.00) |
-| registry | worktree | 0% (0/6) | 53.0 (×0.86) | 9.0 | 11.8 | 52 (×0.43) |
-| registry | worktree-strict | 0% (0/6) | 53.7 (×0.87) | 9.5 | 14.5 | 78 (×0.66) |
+| landing | with | 78% (7/9) | 63.0 (×1.26) | 13.2 | 10.4 | 55 (×1.19) |
+| landing | without | 78% (7/9) | 50.0 (×1.00) | 14.3 | — | 46 (×1.00) |
+| landing | worktree | 44% (4/9) | 75.8 (×1.52) | 6.7 | 6.4 | 106 (×2.31) |
+| landing | worktree-strict | 22% (2/9) | 70.2 (×1.40) | 5.6 | 6.3 | 83 (×1.81) |
+| props | with | 100% (8/8) | 36.6 (×1.43) | 5.0 | 3.4 | 34 (×1.08) |
+| props | without | 100% (9/9) | 25.6 (×1.00) | 4.6 | — | 32 (×1.00) |
+| props | worktree | 88% (7/8) | 39.4 (×1.54) | 3.8 | 2.0 | 48 (×1.52) |
+| props | worktree-strict | 100% (8/8) | 40.2 (×1.57) | 3.5 | 1.9 | 40 (×1.27) |
+| registry | with | 100% (8/8) | 88.9 (×1.45) | 30.0 | 17.9 | 77 (×0.69) |
+| registry | without | 100% (8/8) | 61.1 (×1.00) | 23.4 | — | 112 (×1.00) |
+| registry | worktree | 0% (0/8) | 55.1 (×0.90) | 9.0 | 11.5 | 49 (×0.44) |
+| registry | worktree-strict | 0% (0/8) | 55.8 (×0.91) | 8.9 | 14.0 | 106 (×0.95) |
 
 Hook calls as Claude Code timed them (hook_started to hook_response), all tasks pooled:
 
 | Arm | Calls | p50 | p99 | Max | Over 10 ms | Over 50 ms | Over 200 ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| with | 1461 | 22 ms | 108 ms | 240 ms | 1328 | 124 | 3 |
-| worktree | 1468 | 21 ms | 101 ms | 270 ms | 1284 | 97 | 3 |
-| worktree-strict | 1436 | 21 ms | 101 ms | 149 ms | 1284 | 116 | 0 |
+| with | 1854 | 21 ms | 105 ms | 240 ms | 1643 | 144 | 3 |
+| worktree | 1858 | 20 ms | 96 ms | 270 ms | 1592 | 111 | 3 |
+| worktree-strict | 1813 | 20 ms | 98 ms | 149 ms | 1575 | 146 | 0 |
 
 Pass rates against without (two-sided):
 
-- landing: with 5/7 vs without 6/7, Fisher's exact p = 1.000
-- landing: worktree 3/7 vs without 6/7, Fisher's exact p = 0.266
-- landing: worktree-strict 1/7 vs without 6/7, Fisher's exact p = 0.029
-- props: with 7/7 vs without 7/7, Fisher's exact p = 1.000
-- props: worktree 6/7 vs without 7/7, Fisher's exact p = 1.000
-- props: worktree-strict 7/7 vs without 7/7, Fisher's exact p = 1.000
-- registry: with 6/6 vs without 7/7, Fisher's exact p = 1.000
-- registry: worktree 0/6 vs without 7/7, Fisher's exact p = 0.001
-- registry: worktree-strict 0/6 vs without 7/7, Fisher's exact p = 0.001
+- landing: with 7/9 vs without 7/9, Fisher's exact p = 1.000
+- landing: worktree 4/9 vs without 7/9, Fisher's exact p = 0.335
+- landing: worktree-strict 2/9 vs without 7/9, Fisher's exact p = 0.057
+- props: with 8/8 vs without 9/9, Fisher's exact p = 1.000
+- props: worktree 7/8 vs without 9/9, Fisher's exact p = 0.471
+- props: worktree-strict 8/8 vs without 9/9, Fisher's exact p = 1.000
+- registry: with 8/8 vs without 8/8, Fisher's exact p = 1.000
+- registry: worktree 0/8 vs without 8/8, Fisher's exact p = 0.000
+- registry: worktree-strict 0/8 vs without 8/8, Fisher's exact p = 0.000
