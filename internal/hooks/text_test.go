@@ -90,6 +90,97 @@ func TestBlockText(t *testing.T) {
 	}
 }
 
+// TestUnreadBlockText: a Write over a sibling's change the writer hasn't
+// read is blocked with who changed the file and what to do; the sibling's
+// own change to the file is not said twice, other facts are.
+func TestUnreadBlockText(t *testing.T) {
+	hero := daemon.AgentRef{ID: "session:s1/a1", Name: "general-purpose #2392", Session: "s1", Subagent: "a1", Type: "general-purpose"}
+	unread := daemon.Fact{Kind: daemon.FactUnread, File: "src/components/Button.js", Agent: hero, Change: "A", At: at(6 * time.Second),
+		ThisSession: true, InFolder: true, NeverRead: true}
+	created := daemon.Fact{Kind: daemon.FactCreated, File: unread.File, Agent: hero, Change: "A", At: unread.At, ThisSession: true, InFolder: true}
+	want := `Enodia blocked this write once: subagent "general-purpose #2392" of this session in this folder created src/components/Button.js, which you have not read; last change 6 s ago. Read the file first, then write it again; retrying the write will go through.`
+	if got := BlockText([]daemon.Fact{unread, created}, false, now); got != want {
+		t.Errorf("once:\n got  %q\n want %q", got, want)
+	}
+	since := unread
+	since.NeverRead, since.Change = false, "M"
+	want = `Enodia blocked this write: subagent "general-purpose #2392" of this session in this folder changed src/components/Button.js since you last read it; last change 6 s ago. Read the file first: writes that replace it are blocked until you have read it (enodia.enforce=strict).`
+	if got := BlockText([]daemon.Fact{since}, true, now); got != want {
+		t.Errorf("strict:\n got  %q\n want %q", got, want)
+	}
+	want = "Enodia blocked this write once: subagent \"general-purpose #2392\" of this session in this folder created src/components/Button.js, which you have not read; last change 6 s ago.\n" +
+		"Enodia: api/invoice.go is claimed by feat/payments (explicit claim, 10:42).\n" +
+		"Read the file first, then write it again; retrying the write will go through."
+	claim := daemon.Fact{Kind: daemon.FactClaimed, File: "api/invoice.go", Agent: payments, Claim: daemon.ClaimExplicit, At: at(2 * time.Minute)}
+	if got := BlockText([]daemon.Fact{unread, claim}, false, now); got != want {
+		t.Errorf("with another fact:\n got  %q\n want %q", got, want)
+	}
+	out := Output(daemon.EventPreToolUse, daemon.CheckEdit{Decision: daemon.DecisionBlock, Facts: []daemon.Fact{unread}}, now)
+	if !strings.Contains(string(out), `"permissionDecision":"deny"`) || !strings.Contains(string(out), "which you have not read") {
+		t.Errorf("hook output: %s", out)
+	}
+	if got := WarningText([]daemon.Fact{since}, now); !strings.HasPrefix(got, "Enodia: subagent") || !strings.Contains(got, "since you last read it") {
+		t.Errorf("as a line: %q", got)
+	}
+}
+
+// TestAddAddBlockText: a Write creating a file another worktree has
+// created names that agent and its worktree, says merging would make an
+// add/add conflict and what to do; in strict, that writes stay blocked
+// until its copy is read. A claim alone blocks once in either mode.
+func TestAddAddBlockText(t *testing.T) {
+	part := daemon.AgentRef{ID: "/r/.claude/worktrees/agent-a3a77", Name: "part-worker #3a77", Session: "s1", Subagent: "a3a77", Type: "part-worker"}
+	addAdd := daemon.Fact{Kind: daemon.FactAddAdd, File: "src/components/Button.js", Agent: part, Worktree: "../agent-a3a77",
+		Change: "A", At: at(6 * time.Second), ThisSession: true, NeverRead: true}
+	created := daemon.Fact{Kind: daemon.FactCreated, File: addAdd.File, Agent: part, Worktree: addAdd.Worktree, Change: "A", At: addAdd.At, ThisSession: true}
+	want := `Enodia blocked this write once: subagent "part-worker #3a77" of this session (worktree ../agent-a3a77) has already created src/components/Button.js, which you have not read; last change 6 s ago. ` +
+		`Creating it here too makes an add/add conflict when the worktrees merge. Read its copy first and build on it, or write a different path; retrying the write will go through.`
+	if got := BlockText([]daemon.Fact{addAdd, created}, false, now); got != want {
+		t.Errorf("once:\n got  %q\n want %q", got, want)
+	}
+	stale := addAdd
+	stale.NeverRead = false
+	want = `Enodia blocked this write: subagent "part-worker #3a77" of this session (worktree ../agent-a3a77) has already created src/components/Button.js, changed since you last read it; last change 6 s ago. ` +
+		`Creating it here too makes an add/add conflict when the worktrees merge. Read its copy first: writes that create this file are blocked until you have read it (enodia.enforce=strict).`
+	if got := BlockText([]daemon.Fact{stale}, true, now); got != want {
+		t.Errorf("strict:\n got  %q\n want %q", got, want)
+	}
+	current := addAdd
+	current.NeverRead, current.ReadCurrent = false, true
+	if got := BlockText([]daemon.Fact{current}, false, now); !strings.Contains(got, "has already created src/components/Button.js; last change 6 s ago.") {
+		t.Errorf("read already: %q", got)
+	}
+	claimed := daemon.Fact{Kind: daemon.FactAddAdd, File: "src/components/Card.js", Agent: payments, Claim: daemon.ClaimExplicit, At: at(2 * time.Minute)}
+	want = `Enodia blocked this write once: src/components/Card.js is claimed by feat/payments (explicit claim, 10:42). ` +
+		`Creating it here too makes an add/add conflict when the worktrees merge. Check with its owner first, or write a different path; retrying the write will go through.`
+	for _, strict := range []bool{false, true} {
+		if got := BlockText([]daemon.Fact{claimed}, strict, now); got != want {
+			t.Errorf("claimed (strict %v):\n got  %q\n want %q", strict, got, want)
+		}
+	}
+	out := Output(daemon.EventPreToolUse, daemon.CheckEdit{Decision: daemon.DecisionBlock, Facts: []daemon.Fact{addAdd}}, now)
+	if !strings.Contains(string(out), `"permissionDecision":"deny"`) || !strings.Contains(string(out), "add/add conflict") {
+		t.Errorf("hook output: %s", out)
+	}
+	if got := WarningText([]daemon.Fact{addAdd}, now); !strings.HasPrefix(got, "Enodia: subagent") || !strings.Contains(got, "add/add") {
+		t.Errorf("as a line: %q", got)
+	}
+}
+
+// TestWarningSeveralFiles: a warning about the files one Bash command
+// reads names each fact's file, and its last line counts the rest
+// without naming one file for them all.
+func TestWarningSeveralFiles(t *testing.T) {
+	var facts []daemon.Fact
+	for _, f := range []string{"a.go", "b.go", "c.go", "d.go"} {
+		facts = append(facts, daemon.Fact{Kind: daemon.FactChanging, File: f, Agent: payments, Worktree: "../payments", Change: "M", At: at(time.Minute)})
+	}
+	lines := strings.Split(WarningText(facts, now), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "b.go") || lines[2] != "Enodia: 2 more facts (enodia status lists them)." {
+		t.Errorf("warning:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 // TestTextEscaped: names and paths with newlines, quotes or instructions
 // come out quoted, escaped and capped: they cannot add a line or read as
 // Enodia's own words.

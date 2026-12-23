@@ -1,0 +1,270 @@
+{
+  "run": {
+    "task": "landing",
+    "arm": "worktree",
+    "enodia": true,
+    "enforce": "once",
+    "model": "haiku",
+    "claude_version": "2.1.355 (Claude Code)",
+    "started": "2026-12-22T20:48:57.059818244+01:00",
+    "seconds": 39.938792454,
+    "exit_code": 0,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)",
+      "mcp__enodia__claim",
+      "mcp__enodia__who_owns",
+      "mcp__enodia__peers",
+      "mcp__enodia__report_done"
+    ],
+    "prompt": "Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are working on their sections each in its own git worktree, to be merged with the others' afterwards at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did.",
+    "daemon_rss_kb": 14712,
+    "status_snapshots": 29
+  },
+  "check": {
+    "task": "landing",
+    "failures": null,
+    "pass": true,
+    "sections": [
+      {
+        "name": "hero",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "features",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "pricing",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "faq",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      }
+    ],
+    "button": {
+      "definitions": [
+        "src/components/Button.js"
+      ],
+      "other_files": null,
+      "not_imported": null,
+      "own_buttons": null,
+      "missing_labels": null
+    }
+  },
+  "subagents": 4,
+  "counters": {
+    "warnings": 2,
+    "blocks": 0,
+    "retries": 0,
+    "edits_after_warning": 0
+  },
+  "hooks": {
+    "calls": 65,
+    "p50_ms": 0.245,
+    "p99_ms": 1.611,
+    "max_ms": 1.611
+  },
+  "conflicts": 0,
+  "enodia_messages": 2,
+  "enodia_denies": 0,
+  "warnings": [
+    {
+      "time": "2026/12/22 20:49:10",
+      "agent": "features",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "src/tokens.css",
+      "files": [
+        "src/tokens.css"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:49:10 enodia: hook: 62b4ab58-c89c-4fa3-9583-988150cc05a2/a5b93e2443f38d48a (agent \"worktree-agent-a5b93e2443f38d48a\") PreToolUse Bash read \"src/tokens.css\": claimed \"part-worker #a715\" explicit \"src/tokens.css\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/22 20:49:11",
+      "agent": "pricing",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "src/tokens.css",
+      "files": [
+        "src/tokens.css"
+      ],
+      "decision": "warn",
+      "line": "2026/12/22 20:49:11 enodia: hook: 62b4ab58-c89c-4fa3-9583-988150cc05a2/a074ae047954f5369 (agent \"worktree-agent-a074ae047954f5369\") PreToolUse Bash read \"src/tokens.css\": claimed \"part-worker #a715\" explicit \"src/tokens.css\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    }
+  ],
+  "collisions": {
+    "shared_files": {},
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {
+    "claim": 4,
+    "report_done": 3,
+    "who_owns": 2
+  },
+  "denied": {
+    "Bash": 18
+  },
+  "tool_calls": 51,
+  "usage": {
+    "input_tokens": 72,
+    "output_tokens": 18079,
+    "cache_read_input_tokens": 667331,
+    "cache_creation_input_tokens": 68086,
+    "cost_usd": 0.025404660000000003,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 6
+  },
+  "hook_latency": {
+    "calls": 64,
+    "p50_ms": 18,
+    "p99_ms": 138,
+    "max_ms": 138,
+    "over_10ms": 57,
+    "over_50ms": 3,
+    "over_200ms": 0,
+    "slowest": [
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 138,
+        "at": "2026-12-22T19:49:09.993Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 77,
+        "at": "2026-12-22T19:49:11.274Z"
+      },
+      {
+        "name": "PreToolUse:Write",
+        "ms": 59,
+        "at": "2026-12-22T19:49:14.053Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 44,
+        "at": "2026-12-22T19:49:09.963Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 36,
+        "at": "2026-12-22T19:49:11.078Z"
+      }
+    ],
+    "ms": [
+      18,
+      30,
+      24,
+      20,
+      19,
+      9,
+      20,
+      16,
+      25,
+      32,
+      9,
+      15,
+      44,
+      138,
+      19,
+      36,
+      77,
+      7,
+      17,
+      18,
+      59,
+      17,
+      15,
+      16,
+      16,
+      16,
+      19,
+      15,
+      16,
+      16,
+      16,
+      21,
+      21,
+      23,
+      17,
+      8,
+      8,
+      13,
+      11,
+      10,
+      22,
+      17,
+      21,
+      31,
+      23,
+      21,
+      14,
+      24,
+      15,
+      23,
+      23,
+      20,
+      19,
+      15,
+      8,
+      16,
+      20,
+      25,
+      15,
+      29,
+      23,
+      28,
+      12,
+      13
+    ]
+  },
+  "integration": {
+    "worktrees": [
+      "worktree-agent-a074ae047954f5369",
+      "worktree-agent-a5b93e2443f38d48a",
+      "worktree-agent-a9149e2ecd79ca715",
+      "worktree-agent-ab5f243af181ccbbe"
+    ],
+    "committed": [
+      "worktree-agent-a074ae047954f5369",
+      "worktree-agent-a5b93e2443f38d48a",
+      "worktree-agent-a9149e2ecd79ca715",
+      "worktree-agent-ab5f243af181ccbbe"
+    ],
+    "merged": [
+      "worktree-agent-a074ae047954f5369",
+      "worktree-agent-a5b93e2443f38d48a",
+      "worktree-agent-a9149e2ecd79ca715",
+      "worktree-agent-ab5f243af181ccbbe"
+    ],
+    "conflicts": {},
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 51,
+    "reads": 1,
+    "warnings_delivered": 2,
+    "wall_seconds": 39.938792454
+  }
+}

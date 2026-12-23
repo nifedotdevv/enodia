@@ -50,6 +50,7 @@ Each step builds on the one before, so they run in order.
 | [2.5 Subagent mode](#25-subagent-mode) | Agents are `(session, subagent)`; edits in a shared folder are attributed by hook events; sibling notices; Claude Code's own files stay out of snapshots |
 | [2.6 MCP server](#26-mcp-server) | `enodia mcp` with `claim`, `who_owns`, `peers` and `report_done` |
 | [2.7 Gate demo](#27-gate-demo) | The Phase 2 flow in `make e2e`, the four-subagent demo, and the Phase 2 report |
+| [2.8 Evaluation](#28-evaluation) | Close the gaps 2.7 found (unread Writes, Bash reads, add/add), then a batch of 120 runs over three tasks and four arms, and the hook-latency study |
 
 ### 2.1 Fast hook path
 
@@ -66,7 +67,7 @@ Each step builds on the one before, so they run in order.
 
 - The hook finds the daemon's socket for a main checkout, linked worktrees, a bare repository's worktrees, relative worktree paths and symlinked folders, with no git on `PATH`.
 - With no daemon, a daemon that never answers, malformed input, a 16 MiB Write or a daemon that doesn't know `check_edit`, it prints nothing and exits 0 within 200 ms.
-- Its own time is under 5 ms at p99 on a quiet machine, and the daemon answers `check_edit` in under 1 ms at p99.
+- Its own time is under 10 ms at p99 on a quiet machine (5 ms until step 2.8, which found process start alone near that), and the daemon answers `check_edit` in under 1 ms at p99.
 
 **Risks**
 
@@ -83,7 +84,7 @@ Each step builds on the one before, so they run in order.
 - **File-level claims, two kinds:**
   - *First change:* the first agent whose snapshot changes a file, or whose hook events show it creating or editing the file (step 2.5), owns it until that change is gone (undone, or merged into the base) or the agent is removed. The claim then passes to the next agent still changing the file, if any.
   - *Explicit:* `enodia claim <path>...` run in an agent's worktree, or the MCP `claim` tool (step 2.6). It lasts until `enodia claim --release <path>...`, `report_done` or the agent's removal.
-- **Claims only inform.** They show up in warnings and `enodia status`; a claim alone never blocks an edit.
+- **Claims only inform.** They show up in warnings and `enodia status`; a claim alone never blocks an edit, with one exception from step 2.8: a Write creating a file another agent's worktree has claimed is blocked once (add/add, see step 2.3's table).
 - **`enodia init`** checks git (2.38 or later) and creates the ref if it is missing. Running it twice is safe, and the daemon creates the ref on its first write anyway.
 - **Protocol:** a new `claim` request; `status` gains the claims.
 - **Sync:** all worktrees of a repository share its refs, so every agent on the machine sees one log. Event IDs keep two logs mergeable later. Syncing between machines waits for the team layer, and Enodia never runs fetch or push.
@@ -123,12 +124,18 @@ Hooks: `PreToolUse` on `Read|Edit|Write|NotebookEdit`, `SessionStart` and `Subag
 | Read | facts the listener hasn't been told | warn | warn | warn |
 | Read | nothing new | — | — | — |
 | Edit, Write, NotebookEdit | a confirmed conflict the listener hasn't been told about | warn (lands after the edit) | **block** | **block** |
-| Edit, Write, NotebookEdit | a confirmed conflict the listener has been told about | — | — | **block** |
+| Edit, Write, NotebookEdit | a confirmed conflict the listener was told about at a Read, that has not yet blocked one of its edits | — | **block** | **block** |
+| Edit, Write, NotebookEdit | a confirmed conflict that has already blocked one of the listener's edits | — | — | **block** |
+| Write (replacing a file) | a sibling sharing the folder changed or created the file since the writer last read it, or the writer never read it (*unread*) | warn the sibling's change | **block** once | **block** until the writer reads it |
+| Write (creating a file) | another agent's worktree has created the file (*add/add*) | warn the other's new file | **block** once | **block** until the writer has read the other's copy |
+| Write (creating a file) | another agent's worktree holds the file's claim, and has not created it | warn the claim | **block** once | **block** once (there is no copy to read) |
 | Edit, Write, NotebookEdit | other facts the listener hasn't been told | warn (lands after the edit) | warn (lands after the edit) | warn (lands after the edit) |
 | Edit, Write, NotebookEdit | only facts already told, or none | — | — | — |
 | SessionStart, SubagentStart | other agents are changing, creating or have claimed files | warn: a short roster | warn | warn |
 
-- A block's reason carries every fact about the file the listener hasn't been told. After a block the listener has been told, so in `once` its next edit of the file goes ahead: that edit is the **retry**.
+- A block's reason carries every fact about the file the listener hasn't been told, and any conflict it was only warned about at a Read. In `once` each confirmed conflict blocks one edit per listener, told before or not, so its next edit of the file goes ahead: that edit is the **retry**.
+- **Changed in step 2.8:** at first, a conflict told at a Read never blocked. The calibration runs showed agents reading the warning and editing anyway, which is the case the safety net exists for, so the first edit is now blocked once even after a warning. Clean overlaps still never block.
+- **Added in step 2.8, add/add:** every merge conflict between worktree subagents in the calibration and the first batch runs was add/add: two worktrees creating the same new file. The merge check can only confirm such a conflict after the second Write has made the file, so no edit was ever blocked. A Write that creates a file another agent's worktree has created, or claimed, is now blocked before it runs: once in `once`, the retry going through; in `strict`, until the writer has read the other's copy (a Read or Bash read of that path in the other worktree since its last change), and once for a claim alone. Its reason names the other agent and its worktree and says that merging both would make an add/add conflict. A Write that replaces a file in the writer's own worktree is left to the merge check, and an Edit never creates a file.
 - A conflict with the base branch (`feat/a vs main`) is a confirmed conflict like any other.
 - The **roster** at the start of a session or subagent lists, per other agent, up to ten files it is changing, has created or has claimed, newest first. Its context arrives before the first prompt (spike, section 3), so an agent starting late learns what already exists before it writes anything.
 - Hooks print JSON on stdout and exit 0, never exit 2 (the model would see the hook's command line).
@@ -315,6 +322,25 @@ In `strict` the last sentence reads: "Edits to this file are blocked while the c
 - The gate demo meets every pass condition below, in each of its three runs.
 - `docs/phase-2-report.md` records the numbers.
 
+### 2.8 Evaluation
+
+**Goal:** close the gaps the 2.7 demo found, then measure Enodia over enough runs to see its effect, and explain the hook's latency.
+
+**As built** (results in [docs/phase-2-report.md](phase-2-report.md#step-28-the-batch)):
+
+- **Unread Writes:** a Write replacing a file a sibling in the folder changed or created since the writer last read it is blocked (once; in `strict`, until it reads the file).
+- **Bash reads:** the `PreToolUse` hook also runs on Bash. It picks the files out of common read commands (`cat`, `head`, `tail`, `sed -n`, `grep` on named files) and sends only their paths, which the daemon answers as Reads. Bash is never blocked.
+- **`once` blocks after a warning too:** calibration showed agents editing on past a Read's warning, so a confirmed conflict now blocks one edit per listener, warned about or not.
+- **Add/add:** every worktree conflict in calibration was two worktrees creating the same new file, which the merge check confirms only after the second Write. A Write creating a file another worktree created or claimed is now blocked before it runs (see step 2.3's table).
+- **The gate** gained two tasks (`props`, a Go `ui.Button` whose signature changes under existing callers; `registry`, four plugins adding entries to one registry file and table), two worktree arms (`once` and `strict`, each subagent in its own worktree, merged after), read-only Bash, tokens and cost, and per-run overhead (tool calls, Reads, warnings, wall time). `gate batch` runs arms alternating, skips finished runs, stops at a budget and can run in parts; `gate report` gives Wilson 95% intervals and Fisher's exact test.
+- **The batch:** 3 tasks × 4 arms (without, with, worktree, worktree-strict) × 10 runs, Haiku, $3.18. Each part's summaries are committed to `gate-results/step-2.8`.
+- **Hook latency (A3):** every hook call's time as Claude Code saw it, from the transcripts, against the daemon's own time and the hook process alone.
+
+**Acceptance tests**
+
+- The full suite passes; the add/add, unread and Bash-read blocks each have unit tests and a recorded-payload e2e test.
+- The batch's results, overhead and latency are in `docs/phase-2-report.md`.
+
 **Risks**
 
 - **Real agents vary from run to run:** they may not collide, or may not read before editing. The task is built so they must share files, and the demo runs three times.
@@ -361,7 +387,7 @@ Filled in by the runs in [docs/phase-2-report.md](phase-2-report.md#the-plans-re
 | Blocks issued, retries, edits after a warning (worktree run) | |
 | End-state checks passed, per run; and without Enodia, for comparison | |
 | Claude Code's time per hook call: p50, p99 (target: p99 under 50 ms) | |
-| The hook's own time: p99 (target: under 5 ms) | |
+| The hook's own time: p99 (target: under 10 ms; 5 ms until step 2.8) | |
 | Sessions carry on normally with the daemon stopped (fail open) | |
 | Daemon memory: `ps -o rss= -p <pid>` | |
 | Anything confusing in warnings or `enodia status` | |
@@ -379,7 +405,7 @@ Made with this plan, so the PRD and the plan agree:
 - **No repository hooks** (added in step 2.2): every git call sets `core.hooksPath` to the null device and `core.logAllRefUpdates=false`. A `reference-transaction` hook runs on every `update-ref` and can abort it, a `post-index-change` hook ran on every snapshot, and `logAllRefUpdates=always` would write a reflog for `refs/enodia/claims` outside `refs/enodia/`.
 - **File reads on the request path:** to re-check a conflict, the daemon reads the edited file in both worktrees. It never writes them, and still runs no git while answering.
 - **Writes by install:** `enodia install` and `uninstall`, run by the user, write the main checkout's `.claude/settings.local.json` and one line of `.git/info/exclude`. The daemon writes no file.
-- **Blocking is on by default** (`once`), limited to confirmed conflicts the agent hasn't been told about.
+- **Blocking is on by default** (`once`), limited to confirmed conflicts: one edit each, per listener (step 2.8: even after a warning at a Read).
 - **Hooks never answer `allow` or `ask`.**
 
 ## Not in Phase 2

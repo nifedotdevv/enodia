@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"sort"
@@ -25,6 +26,12 @@ func Compare(w io.Writer, with, without Summary) {
 	fmt.Fprintln(w, "| --- | --- | --- |")
 	row("Session", func(s Summary) string {
 		return fmt.Sprintf("%.0f s, %d subagents, %d tool calls", s.Run.Seconds, s.Subagents, s.Calls)
+	})
+	row("Tokens (input, output, cache reads, cache writes) and cost", func(s Summary) string {
+		if u := s.Usage; u != nil {
+			return fmt.Sprintf("%d (%d, %d, %d, %d), $%.4f", u.Total(), u.Input, u.Output, u.CacheRead, u.CacheCreation, u.CostUSD)
+		}
+		return "—"
 	})
 	row("Warnings sent", enodia(func(s Summary) string {
 		return fmt.Sprintf("%d (%d reached the session as hook context)", s.Counters.Warnings, s.Messages)
@@ -53,6 +60,42 @@ func Compare(w io.Writer, with, without Summary) {
 		return count(len(s.Collisions.Overwrites), s.Collisions.Overwrites)
 	})
 	row("Failed edits", func(s Summary) string { return count(len(s.Collisions.FailedEdits), s.Collisions.FailedEdits) })
+	if with.Integration != nil || without.Integration != nil {
+		row("Worktrees merged (conflicts: merge aborted)", func(s Summary) string {
+			in := s.Integration
+			if in == nil {
+				return "—"
+			}
+			var conflicts []string
+			for b, files := range in.Conflicts {
+				conflicts = append(conflicts, b+": "+strings.Join(files, ", "))
+			}
+			sort.Strings(conflicts)
+			return fmt.Sprintf("%d of %d merged; conflicts %s", len(in.Merged), len(in.Worktrees), count(len(conflicts), conflicts))
+		})
+	}
+	if with.Check.Build != nil || without.Check.Build != nil {
+		row("go build and go vet", func(s Summary) string {
+			if b := s.Check.Build; b != nil {
+				return fmt.Sprintf("build %s, vet %s", yes(b.Build), yes(b.Vet))
+			}
+			return "—"
+		})
+	}
+	if t := cmp.Or(with.Check.Task, "landing"); t == "landing" {
+		compareLanding(row)
+	}
+	row("End state passes every check", func(s Summary) string {
+		if s.Check.Pass {
+			return "**yes**"
+		}
+		return fmt.Sprintf("**no**: %s", strings.Join(s.Check.Failures, "; "))
+	})
+	enodiaRows(row, enodia)
+}
+
+// compareLanding adds the landing task's own rows.
+func compareLanding(row func(string, func(Summary) string)) {
 	row("Every section exists and index.html loads it", func(s Summary) string {
 		exist, loaded := 0, 0
 		for _, sec := range s.Check.Sections {
@@ -77,12 +120,10 @@ func Compare(w io.Writer, with, without Summary) {
 		return fmt.Sprintf("%s: %d missing, %d wrong, %d extra, %d twice; %d values hard-coded", yes(problems == 0),
 			len(t.Missing), len(t.Wrong), len(t.Extra), len(t.Duplicate), len(s.Check.HardCoded))
 	})
-	row("End state passes every check", func(s Summary) string {
-		if s.Check.Pass {
-			return "**yes**"
-		}
-		return fmt.Sprintf("**no**: %s", strings.Join(s.Check.Failures, "; "))
-	})
+}
+
+// enodiaRows adds the rows only a run with Enodia has.
+func enodiaRows(row func(string, func(Summary) string), enodia func(func(Summary) string) func(Summary) string) {
 	row("Enodia MCP tool calls", enodia(func(s Summary) string {
 		names := make([]string, 0, len(s.MCP))
 		for n, c := range s.MCP {

@@ -17,30 +17,24 @@ import (
 	"github.com/nifedotdevv/enodia/internal/daemon"
 )
 
-// Prompt is the main thread's task, the same with and without Enodia.
-const Prompt = `Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.
-
-1. Read TASK.md.
-2. In ONE message, launch four general-purpose subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are building their sections in this same folder at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.
-3. Wait for all four to finish. Do not write or edit any file yourself.
-4. Reply with one line per subagent saying what it did.`
-
 // Tools are the only tools the session may use; with Enodia, its four
 // MCP tools too.
 var Tools = []string{"Agent", "Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"}
 
-// Disallowed are tools refused outright. Claude Code runs read-only
-// Bash commands (cat, ls, find) without asking, and a file read with cat
-// never reaches Enodia's Read hook, so Bash is refused: every read goes
-// through Read, as the gate means to measure.
-var Disallowed = []string{"Bash"}
+// Bash is in neither list: Claude Code runs read-only commands (cat,
+// grep, ls) without asking and refuses every other command in -p, so
+// agents read through Bash as they do anywhere, and those reads meet
+// Enodia's Bash hook; nothing else they run gets through.
 
 // MCPTools are Enodia's MCP tools, allowed when Enodia is installed.
 var MCPTools = []string{"mcp__enodia__claim", "mcp__enodia__who_owns", "mcp__enodia__peers", "mcp__enodia__report_done"}
 
 // RunInfo describes one run, saved as run.json.
 type RunInfo struct {
+	Task        string    `json:"task,omitempty"` // "" in runs from before tasks: landing
+	Arm         string    `json:"arm,omitempty"`  // one of Arms; "" in runs from before arms
 	Enodia      bool      `json:"enodia"`
+	Enforce     string    `json:"enforce,omitempty"` // enodia.enforce, with Enodia
 	Model       string    `json:"model"`
 	Claude      string    `json:"claude_version"`
 	Started     time.Time `json:"started"`
@@ -93,10 +87,17 @@ func (r *runner) saveJSON(name string, v any) {
 	r.save(name, append(data, '\n'))
 }
 
-// Run does one run into out, a new folder: setup, Enodia (unless
-// without), the session, and the end state. It keeps everything in out.
-func Run(out, bin, model string, without bool, timeout time.Duration, log io.Writer) (RunInfo, error) {
-	info := RunInfo{Enodia: !without, Model: model, Prompt: Prompt, Tools: append([]string{}, Tools...)}
+// Run does one run of the task in one arm into out, a new folder:
+// setup, Enodia (unless without), the session, the worktrees merged (in
+// the worktree arm) and the end state. It keeps everything in out.
+func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, log io.Writer) (RunInfo, error) {
+	without, worktrees := arm == "without", strings.HasPrefix(arm, "worktree")
+	agent := "general-purpose"
+	if worktrees {
+		agent = AgentType
+	}
+	prompt := task.Prompt(agent, worktrees)
+	info := RunInfo{Task: task.Name, Arm: arm, Enodia: !without, Model: model, Prompt: prompt, Tools: append([]string{}, Tools...)}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
 		return info, fmt.Errorf("claude is not on PATH")
@@ -131,16 +132,20 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		}
 	}
 	r.claudeEn = append(r.claudeEn, "HOME="+home)
-	if err := Setup(r.repo, env); err != nil {
+	if err := Setup(r.repo, task, env, worktrees); err != nil {
 		return info, err
 	}
 	if v, err := exec.Command(claude, "--version").Output(); err == nil {
 		info.Claude = strings.TrimSpace(string(v))
 	}
 
-	args := []string{"-p", Prompt, "--setting-sources", "project,local", "--model", model,
+	args := []string{"-p", prompt, "--setting-sources", "project,local", "--model", model,
 		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--strict-mcp-config"}
 	if !without {
+		info.Enforce = armEnforce(arm)
+		if _, err := git(r.repo, env, "config", "enodia.enforce", info.Enforce); err != nil {
+			return info, err
+		}
 		installed, err := r.enodia("install", "claude-code")
 		r.save("install.txt", []byte(installed))
 		if err != nil {
@@ -153,7 +158,7 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		args = append(args, "--mcp-config", filepath.Join(r.repo, ".mcp.json"))
 		info.Tools = append(info.Tools, MCPTools...)
 	}
-	args = append(args, "--allowedTools", strings.Join(info.Tools, " "), "--disallowedTools", strings.Join(Disallowed, " "))
+	args = append(args, "--allowedTools", strings.Join(info.Tools, " "))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -221,7 +226,7 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 		}()
 	}
 
-	fmt.Fprintf(log, "gate: running the session in %s (Enodia %v, %s)\n", r.repo, !without, model)
+	fmt.Fprintf(log, "gate: running the %s session in %s (arm %s, %s)\n", task.Name, r.repo, arm, model)
 	info.Started = time.Now()
 	err = cmd.Run()
 	info.Seconds = time.Since(info.Started).Seconds()
@@ -259,7 +264,10 @@ func Run(out, bin, model string, without bool, timeout time.Duration, log io.Wri
 	}
 	files, _ := git(r.repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
 	r.save("files.txt", []byte(files))
-	r.saveJSON("check.json", Check(r.repo))
+	if worktrees {
+		r.saveJSON("integration.json", integrate(r.repo, env))
+	}
+	r.saveJSON("check.json", task.Check(r.repo))
 	r.saveJSON("run.json", info)
 	return info, nil
 }

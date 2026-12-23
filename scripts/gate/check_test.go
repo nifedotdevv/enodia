@@ -8,12 +8,19 @@ import (
 	"testing"
 )
 
-// page copies the reference solution into a temp folder and applies
-// changes: a path with content writes the file, with "" removes it.
+// page copies the landing task's reference solution into a temp folder
+// and applies changes, as solution does.
 func page(t *testing.T, changes map[string]string) string {
 	t.Helper()
-	dir := t.TempDir()
-	err := filepath.WalkDir("testdata/solution", func(path string, d os.DirEntry, err error) error {
+	return solution(t, "landing", changes)
+}
+
+// solution copies testdata/<task> into a temp folder and applies
+// changes: a path with content writes the file, with "" removes it.
+func solution(t *testing.T, task string, changes map[string]string) string {
+	t.Helper()
+	dir, src := t.TempDir(), "testdata/"+task
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -21,7 +28,7 @@ func page(t *testing.T, changes map[string]string) string {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, strings.TrimPrefix(path, "testdata/solution"))
+		target := filepath.Join(dir, strings.TrimPrefix(path, src))
 		os.MkdirAll(filepath.Dir(target), 0o755)
 		return os.WriteFile(target, data, 0o644)
 	})
@@ -57,7 +64,7 @@ func TestSolutionPasses(t *testing.T) {
 	if r := Check(page(t, nil)); !r.Pass {
 		t.Errorf("the reference solution fails: %q", r.Failures)
 	}
-	task, _ := os.ReadFile("sample/TASK.md")
+	task, _ := os.ReadFile("testdata/tasks/landing/TASK.md")
 	for _, tok := range Tokens {
 		if !strings.Contains(string(task), tok[0]+": "+tok[1]+";") {
 			t.Errorf("TASK.md does not list %s: %s", tok[0], tok[1])
@@ -69,14 +76,14 @@ func TestCheckSections(t *testing.T) {
 	failsWith(t, "missing", map[string]string{"src/sections/faq.js": ""}, "src/sections/faq.js does not exist")
 	failsWith(t, "no default export", map[string]string{"src/sections/features.js": "export function features() {}\n"},
 		"src/sections/features.js has no default export")
-	index, _ := os.ReadFile("testdata/solution/index.html")
+	index, _ := os.ReadFile("testdata/landing/index.html")
 	failsWith(t, "not loaded", map[string]string{"index.html": strings.Replace(string(index), `import pricing from "./src/sections/pricing.js";`, "", 1)},
 		"index.html does not load src/sections/pricing.js")
 	failsWith(t, "no index", map[string]string{"index.html": ""}, "index.html does not load src/sections/hero.js")
 }
 
 func TestCheckButton(t *testing.T) {
-	hero, _ := os.ReadFile("testdata/solution/src/sections/hero.js")
+	hero, _ := os.ReadFile("testdata/landing/src/sections/hero.js")
 	failsWith(t, "second definition", map[string]string{"src/sections/faq.js": "export default function faq() {}\nfunction Button() {}\n"},
 		"2 files define a Button component: src/components/Button.js, src/sections/faq.js")
 	failsWith(t, "second file", map[string]string{"src/components/PrimaryButton.js": "export const PrimaryButton = () => null;\n"},
@@ -98,7 +105,7 @@ func TestCheckButton(t *testing.T) {
 }
 
 func TestCheckHardCoded(t *testing.T) {
-	css, _ := os.ReadFile("testdata/solution/src/components/Button.css")
+	css, _ := os.ReadFile("testdata/landing/src/components/Button.css")
 	failsWith(t, "colour in the Button", map[string]string{"src/components/Button.css": strings.Replace(string(css), "var(--lantern-flame)", "#fca311", 1)},
 		"src/components/Button.css: #FCA311 is hard-coded")
 	failsWith(t, "font in a section", map[string]string{"src/sections/faq.js": "export default function faq() { return `<p style=\"font-family: Georgia\">`; }\n"},

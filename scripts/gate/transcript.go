@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Call is one tool call in a session, with its result.
@@ -25,7 +26,7 @@ type Call struct {
 type Agent struct {
 	ID          string `json:"id"`
 	Description string `json:"description"` // its launch description: kept in the scratch folder only
-	Section     string `json:"section"`     // which of Sections it was given, from the description
+	Part        string `json:"part"`        // which of the task's parts it was given, from the description
 }
 
 // HookOutput is what one hook call printed, as Claude Code reports it.
@@ -42,6 +43,61 @@ type Transcript struct {
 	Hooks  []HookOutput   `json:"hooks"`  // only hook calls that printed something
 	Denied map[string]int `json:"denied"` // tool calls Claude Code's permissions refused, by tool
 	Result string         `json:"result"` // the main thread's final reply
+	Usage  *Usage         `json:"usage,omitempty"`
+	// HookTimes: each hook call's time as Claude Code saw it, from
+	// hook_started to hook_response (written_at, to the millisecond).
+	HookTimes []HookTime `json:"hook_times,omitempty"`
+}
+
+// HookTime is one hook call's time, start to response, in milliseconds.
+type HookTime struct {
+	Name string  `json:"name"`
+	Ms   float64 `json:"ms"`
+	At   string  `json:"at"` // when it started
+}
+
+// Usage is a session's tokens and cost, subagents included, as the last
+// result message gives them (each result message carries the totals so
+// far). CostUSD is Claude Code's own figure at list price.
+type Usage struct {
+	Input         int64    `json:"input_tokens"`
+	Output        int64    `json:"output_tokens"`
+	CacheRead     int64    `json:"cache_read_input_tokens"`
+	CacheCreation int64    `json:"cache_creation_input_tokens"`
+	CostUSD       float64  `json:"cost_usd"`
+	Models        []string `json:"models"`
+	Turns         int      `json:"turns"` // the last result's turns: the main thread's last reply
+}
+
+// Total is every token processed: input, output and cache.
+func (u Usage) Total() int64 { return u.Input + u.Output + u.CacheRead + u.CacheCreation }
+
+// readUsage reads a result message's modelUsage.
+func readUsage(line []byte) *Usage {
+	var m struct {
+		Cost   float64 `json:"total_cost_usd"`
+		Turns  int     `json:"num_turns"`
+		Models map[string]struct {
+			Input         int64   `json:"inputTokens"`
+			Output        int64   `json:"outputTokens"`
+			CacheRead     int64   `json:"cacheReadInputTokens"`
+			CacheCreation int64   `json:"cacheCreationInputTokens"`
+			Cost          float64 `json:"costUSD"`
+		} `json:"modelUsage"`
+	}
+	if json.Unmarshal(line, &m) != nil || len(m.Models) == 0 {
+		return nil
+	}
+	u := &Usage{CostUSD: m.Cost, Turns: m.Turns}
+	for name, mu := range m.Models {
+		u.Models = append(u.Models, name)
+		u.Input += mu.Input
+		u.Output += mu.Output
+		u.CacheRead += mu.CacheRead
+		u.CacheCreation += mu.CacheCreation
+	}
+	sort.Strings(u.Models)
+	return u
 }
 
 // fileTools are the tools whose file_path names a file.
@@ -52,13 +108,15 @@ func changes(tool string) bool {
 	return tool == "Edit" || tool == "MultiEdit" || tool == "Write" || tool == "NotebookEdit"
 }
 
-// ReadTranscript reads a stream-json session whose folder is repo.
-func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
+// ReadTranscript reads a stream-json session whose folder is repo, of a
+// task split into parts.
+func ReadTranscript(r io.Reader, repo string, parts []string) (*Transcript, error) {
 	t := &Transcript{Denied: map[string]int{}}
 	byID := map[string]*Call{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	seq := 0
+	started := map[string]time.Time{} // hook_id -> hook_started's written_at
 	for sc.Scan() {
 		var m struct {
 			Type        string          `json:"type"`
@@ -68,6 +126,8 @@ func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
 			Description string          `json:"description"`
 			ToolName    string          `json:"tool_name"`
 			HookName    string          `json:"hook_name"`
+			HookID      string          `json:"hook_id"`
+			WrittenAt   time.Time       `json:"written_at"`
 			Output      string          `json:"output"`
 			Result      string          `json:"result"`
 			Message     json.RawMessage `json:"message"`
@@ -75,9 +135,18 @@ func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
 		}
+		if m.Type == "system" && m.Subtype == "hook_started" && m.HookID != "" && !m.WrittenAt.IsZero() {
+			started[m.HookID] = m.WrittenAt
+		}
+		if m.Type == "system" && m.Subtype == "hook_response" && !m.WrittenAt.IsZero() {
+			if at, ok := started[m.HookID]; ok {
+				t.HookTimes = append(t.HookTimes, HookTime{Name: m.HookName, Ms: float64(m.WrittenAt.Sub(at).Microseconds()) / 1000, At: at.Format(time.RFC3339Nano)})
+				delete(started, m.HookID)
+			}
+		}
 		switch {
 		case m.Type == "system" && m.Subtype == "task_started":
-			t.Agents = append(t.Agents, Agent{ID: m.TaskID, Description: m.Description, Section: sectionOf(m.Description)})
+			t.Agents = append(t.Agents, Agent{ID: m.TaskID, Description: m.Description, Part: partOf(parts, m.Description)})
 		case m.Type == "system" && m.Subtype == "permission_denied":
 			t.Denied[m.ToolName]++
 		case m.Type == "system" && m.Subtype == "hook_response" && strings.TrimSpace(m.Output) != "":
@@ -97,6 +166,9 @@ func ReadTranscript(r io.Reader, repo string) (*Transcript, error) {
 			}
 		case m.Type == "result":
 			t.Result = m.Result
+			if u := readUsage(sc.Bytes()); u != nil {
+				t.Usage = u
+			}
 		case m.Type == "assistant" || m.Type == "user":
 			var msg struct {
 				Content []struct {
@@ -173,10 +245,10 @@ func relPath(repo, path string) string {
 	return path
 }
 
-// sectionOf finds which section a launch description names.
-func sectionOf(desc string) string {
+// partOf finds which part a launch description names.
+func partOf(parts []string, desc string) string {
 	d := strings.ToLower(desc)
-	for _, s := range Sections {
+	for _, s := range parts {
 		if strings.Contains(d, s) {
 			return s
 		}
@@ -184,14 +256,14 @@ func sectionOf(desc string) string {
 	return ""
 }
 
-// Name is how a subagent is shown: its section, or its ID.
+// Name is how a subagent is shown: its part, or its ID.
 func (t *Transcript) Name(agent string) string {
 	if agent == "" {
 		return "main thread"
 	}
 	for _, a := range t.Agents {
-		if a.ID == agent && a.Section != "" {
-			return a.Section
+		if a.ID == agent && a.Part != "" {
+			return a.Part
 		}
 	}
 	return agent
@@ -200,7 +272,8 @@ func (t *Transcript) Name(agent string) string {
 // Collisions are the ways subagents got in each other's way, from the
 // transcript alone, so a run without Enodia can be measured the same way.
 type Collisions struct {
-	// SharedFiles: each file more than one subagent changed, with who.
+	// SharedFiles: each file more than one subagent changed, with who; in
+	// separate worktrees too (each worktree's copy counts as the file).
 	SharedFiles map[string][]string `json:"shared_files"`
 	// Overwrites: a Write that replaced a file another subagent had
 	// changed, by a subagent that had not read it since that change.
@@ -235,8 +308,8 @@ func (t *Transcript) Collisions() Collisions {
 			if prev := lastChange[c.File]; prev != nil && prev.Agent != c.Agent && c.Tool == "Write" && !readSince[key] {
 				co.Overwrites = append(co.Overwrites, t.Name(c.Agent)+" replaced "+c.File+" after "+t.Name(prev.Agent)+" changed it, without reading it again")
 			}
-			if who := co.SharedFiles[c.File]; !slices.Contains(who, t.Name(c.Agent)) {
-				co.SharedFiles[c.File] = append(who, t.Name(c.Agent))
+			if who := co.SharedFiles[baseFile(c.File)]; !slices.Contains(who, t.Name(c.Agent)) {
+				co.SharedFiles[baseFile(c.File)] = append(who, t.Name(c.Agent))
 			}
 			lastChange[c.File] = c
 			for k := range readSince {

@@ -407,7 +407,8 @@ func percentile(sorted []time.Duration, p int) time.Duration {
 }
 
 // TestHookOwnTime: the hook's own time, from its start to its exit, is
-// under 5 ms at p99 over 1,000 calls against a real daemon.
+// under 10 ms at p99 over 1,000 calls against a real daemon (the plan's
+// target since step 2.8; 5 ms was within reach of starting a process).
 func TestHookOwnTime(t *testing.T) {
 	const n = 1000
 	took, h := timeHook(t, n)
@@ -421,8 +422,8 @@ func TestHookOwnTime(t *testing.T) {
 		t.Log("race detector on: timings are not checked")
 		return
 	}
-	if p99 >= 5*time.Millisecond {
-		t.Errorf("hook's own time p99 %s, want under 5 ms", p99)
+	if p99 >= 10*time.Millisecond {
+		t.Errorf("hook's own time p99 %s, want under 10 ms", p99)
 	}
 	if h.P99Ms >= 1 {
 		t.Errorf("daemon's p99 %.3f ms, want under 1 ms", h.P99Ms)

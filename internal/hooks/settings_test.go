@@ -197,7 +197,7 @@ func TestInstallSettingsText(t *testing.T) {
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|NotebookEdit",
+        "matcher": "Read|Edit|Write|NotebookEdit|Bash",
         "hooks": [
           {
             "type": "command",
@@ -324,12 +324,12 @@ func TestInstallSettingsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "            {\"hooks\": []},\n            {\n                \"matcher\": \"Read|Edit|Write|NotebookEdit\",\n") ||
+	if !strings.Contains(string(out), "            {\"hooks\": []},\n            {\n                \"matcher\": \"Read|Edit|Write|NotebookEdit|Bash\",\n") ||
 		!strings.Contains(string(out), "        ],\n        \"SessionStart\": [\n            {\n                \"hooks\": [\n") {
 		t.Errorf("four-space file:\n%s", out)
 	}
 	out, _ = InstallSettings([]byte(`{"model":"haiku"}`), exe)
-	if strings.Contains(string(out), "\n") || !strings.HasPrefix(string(out), `{"model":"haiku","hooks":{"PreToolUse":[{"matcher":"Read|Edit|Write|NotebookEdit","hooks":[{"type":"command",`) {
+	if strings.Contains(string(out), "\n") || !strings.HasPrefix(string(out), `{"model":"haiku","hooks":{"PreToolUse":[{"matcher":"Read|Edit|Write|NotebookEdit|Bash","hooks":[{"type":"command",`) {
 		t.Errorf("one-line file:\n%s", out)
 	}
 }

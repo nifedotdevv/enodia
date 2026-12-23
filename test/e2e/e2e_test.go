@@ -714,8 +714,10 @@ func TestHook(t *testing.T) {
 // TestWarnings: what agents see, through the real binary and recorded
 // payloads. With the default enodia.enforce (once): a session starting in
 // B gets a roster; B's Read of the conflicted file is warned with the
-// conflict (re-checked) and A's change; A, never told, is blocked once
-// and its retry goes through; an edit made right after a change, before
+// conflict (re-checked) and A's change, and B's first edit is still
+// blocked once (a Read's warning is easy to carry on past), its retry going
+// through; A, never told, is blocked once and its retry goes through; an
+// edit made right after a change, before
 // the conflict is checked again, is not blocked; status counts it all.
 // Then strict blocks every edit while the conflict lasts, off never
 // blocks, and a clean overlap is never blocked.
@@ -743,6 +745,15 @@ func TestWarnings(t *testing.T) {
 	if o, _ = h.runHook(h.b, read); o != (hookOut{}) {
 		t.Errorf("B reads again: %+v, want nothing", o)
 	}
+	editB := inSession(recordedEdit(t, h.b), "session-b")
+	o, _ = h.runHook(h.b, editB)
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason,
+		"Enodia blocked this edit once: your changes to calc.go conflict with feat/a (content conflict, re-checked just now).") {
+		t.Errorf("B's first edit after the warning: %+v, want a block", c)
+	}
+	if o, _ = h.runHook(h.b, editB); o != (hookOut{}) {
+		t.Errorf("B's retry: %+v, want nothing", o)
+	}
 
 	edit := recordedEdit(t, h.a)
 	o, _ = h.runHook(h.a, edit)
@@ -767,11 +778,11 @@ func TestWarnings(t *testing.T) {
 	}
 
 	st := h.status()
-	if st.Daemon.Enforce != "once" || st.Daemon.Counters.Blocks != 1 || st.Daemon.Counters.Retries != 1 || st.Daemon.Counters.Warnings < 2 {
+	if st.Daemon.Enforce != "once" || st.Daemon.Counters.Blocks != 2 || st.Daemon.Counters.Retries != 2 || st.Daemon.Counters.Warnings < 2 {
 		t.Errorf("status: enforce %q, counters %+v", st.Daemon.Enforce, st.Daemon.Counters)
 	}
 	out, _, _ := h.enodia("status")
-	if !strings.Contains(out, "Warnings (enodia.enforce=once): ") || !strings.Contains(out, "1 block, 1 retry") {
+	if !strings.Contains(out, "Warnings (enodia.enforce=once): ") || !strings.Contains(out, "2 blocks, 2 retries") {
 		t.Errorf("enodia status has no counters line:\n%s", out)
 	}
 	h.down()
@@ -1161,5 +1172,131 @@ func TestMCP(t *testing.T) {
 	text, isErr = m.call("peers", map[string]any{}, "toolu_e2e_5")
 	if took := time.Since(start); !isErr || took > 500*time.Millisecond || !strings.Contains(text, "daemon is not running") {
 		t.Errorf("peers with the daemon stopped: %q (error %v) in %s", text, isErr, took)
+	}
+}
+
+// TestUnreadWrite replays, through the real binary and with the default
+// enodia.enforce (once), the recorded shared-folder session with one
+// change: the second subagent's Write goes to the file the first created,
+// which it never read. The hook denies it once, naming the first and
+// saying to read the file; the retry goes through, and status counts the
+// block and the retry.
+func TestUnreadWrite(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	dir := h.a
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	run := func(payload []byte) hookOut {
+		t.Helper()
+		o, _ := h.runHook(dir, payload)
+		return o
+	}
+	run(recorded(t, "subagent-start-shared-1.json", dir))
+	run(recorded(t, "subagent-start-shared-2.json", dir))
+	run(recorded(t, "write-shared-subagent-1.json", dir))
+	h.r.Write(dir, "src/button.js", "export const Button = 1;\n")
+	run(recorded(t, "post-write-shared-subagent-1.json", dir))
+
+	// The second subagent writes button.js, not card.js.
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-2.json", dir), []byte("src/card.js"), []byte("src/button.js"))
+	o := run(write)
+	const want = `Enodia blocked this write once: subagent "general-purpose #74a6" of this session in this folder created src/button.js, which you have not read; last change `
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason, want) ||
+		!strings.HasSuffix(c.PermissionDecisionReason, "Read the file first, then write it again; retrying the write will go through.") {
+		t.Fatalf("the second writes the first's file unread: %+v", c)
+	}
+	retry := bytes.ReplaceAll(write, []byte("toolu_01VoxQbMtSsUyAhRQxKAogxu"), []byte("toolu_e2e_retry"))
+	if o := run(retry); o.HookSpecificOutput.PermissionDecision != "" {
+		t.Errorf("the retry: %+v, want it to go through", o.HookSpecificOutput)
+	}
+	st := h.status()
+	if c := st.Daemon.Counters; c.Blocks != 1 || c.Retries != 1 {
+		t.Errorf("counters %+v, want one block and its retry", c)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Write "src/button.js": unread "general-purpose #74a6" A "src/button.js": current`) ||
+		!strings.Contains(log, "-> block (enforce once)") {
+		t.Errorf("the daemon log has no block line:\n%s", h.log())
+	}
+}
+
+// TestBashRead replays, through the real binary, the recorded Bash calls
+// in a folder where a subagent created notes.txt: cat notes.txt is warned
+// about like a Read, naming the subagent, and counts as reading the file;
+// cd src && head ... | grep reads src/a.js, which nobody changed, so it
+// gets nothing. Neither is ever denied.
+func TestBashRead(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	dir := h.a
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	run := func(payload []byte) hookOut {
+		t.Helper()
+		o, _ := h.runHook(dir, payload)
+		return o
+	}
+	// The recorded shared-folder subagent creates notes.txt.
+	run(recorded(t, "subagent-start-shared-1.json", dir))
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-1.json", dir), []byte("src/button.js"), []byte("notes.txt"))
+	run(write)
+	h.r.Write(dir, "notes.txt", "alpha\n")
+	run(bytes.ReplaceAll(recorded(t, "post-write-shared-subagent-1.json", dir), []byte("src/button.js"), []byte("notes.txt")))
+	h.r.Write(dir, "src/a.js", "export const A = 1;\n")
+
+	o := run(recorded(t, "bash-cat.json", dir))
+	if c := o.HookSpecificOutput; c.PermissionDecision != "" ||
+		!strings.HasPrefix(c.AdditionalContext, `Enodia: subagent "general-purpose #74a6" of session f1b52393 in this folder created notes.txt; last change `) {
+		t.Errorf("cat notes.txt: %+v, want a notice naming the subagent", c)
+	}
+	if o := run(recorded(t, "bash-cd-head-grep.json", dir)); o != (hookOut{}) {
+		t.Errorf("cd src && head -n 1 a.js | grep export: %+v, want nothing", o.HookSpecificOutput)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Bash read "notes.txt": created "general-purpose #74a6" A "notes.txt": current -> warn`) {
+		t.Errorf("the daemon log has no Bash read line:\n%s", log)
+	}
+}
+
+// TestAddAddWrite replays, through the real binary and with the default
+// enodia.enforce (once), a recorded subagent Write, moved into worktree
+// agent-b and aimed at a new file that worktree agent-a has already
+// created. Merging both would be an add/add conflict, which the merge
+// check can only confirm after the Write, so the hook denies the Write
+// once before it runs, naming agent-a and its worktree; the retry goes
+// through, and status counts the block and the retry.
+func TestAddAddWrite(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.poll("ready", time.Now(), func(st daemon.Status) bool { return st.Ready })
+	h.r.Write(h.a, "src/button.js", "export const Button = 1;\n")
+	h.poll("agent-a's new file", time.Now(), func(st daemon.Status) bool {
+		for _, a := range st.Agents {
+			for _, c := range a.Changes {
+				if a.Branch == "feat/a" && c.Kind == "A" && c.Path == "src/button.js" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+
+	write := bytes.ReplaceAll(recorded(t, "write-shared-subagent-2.json", h.b), []byte("src/card.js"), []byte("src/button.js"))
+	o, _ := h.runHook(h.b, write)
+	const want = `Enodia blocked this write once: feat/a (worktree `
+	if c := o.HookSpecificOutput; c.PermissionDecision != "deny" || !strings.HasPrefix(c.PermissionDecisionReason, want) ||
+		!strings.Contains(c.PermissionDecisionReason, ") has already created src/button.js, which you have not read; last change ") ||
+		!strings.Contains(c.PermissionDecisionReason, "Creating it here too makes an add/add conflict when the worktrees merge.") ||
+		!strings.HasSuffix(c.PermissionDecisionReason, "Read its copy first and build on it, or write a different path; retrying the write will go through.") {
+		t.Fatalf("agent-b's subagent creates agent-a's new file: %+v", c)
+	}
+	retry := bytes.ReplaceAll(write, []byte("toolu_01VoxQbMtSsUyAhRQxKAogxu"), []byte("toolu_e2e_retry"))
+	if o, _ := h.runHook(h.b, retry); o.HookSpecificOutput.PermissionDecision != "" {
+		t.Errorf("the retry: %+v, want it to go through", o.HookSpecificOutput)
+	}
+	st := h.status()
+	if c := st.Daemon.Counters; c.Blocks != 1 || c.Retries != 1 {
+		t.Errorf("counters %+v, want one block and its retry", c)
+	}
+	if log := h.log(); !strings.Contains(log, `PreToolUse Write "src/button.js": add_add "feat/a" A "src/button.js": current`) ||
+		!strings.Contains(log, "-> block (enforce once)") {
+		t.Errorf("the daemon log has no add_add block line:\n%s", h.log())
 	}
 }

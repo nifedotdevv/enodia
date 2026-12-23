@@ -32,6 +32,13 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 		_, err := os.Lstat(req.Path)
 		creating = errors.Is(err, fs.ErrNotExist)
 	}
+	// The version a Read is about to see, or a Write is about to replace.
+	var cur *fileVersion
+	if req.Event == EventPreToolUse && req.SessionID != "" && req.Path != "" && (req.Tool == "Read" || req.Tool == "Write") {
+		if v, ok := statVersion(req.Path); ok {
+			cur = &v
+		}
+	}
 	if req.SessionID != "" || (req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact)) {
 		s.mu.Lock()
 		if req.Event == EventSessionStart && (req.Source == SourceClear || req.Source == SourceCompact) {
@@ -39,12 +46,15 @@ func (s *store) checkEdit(req CheckEditRequest, now time.Time) (CheckEdit, *deci
 		}
 		s.noteHookAgent(req.SessionID, req.AgentID, req.AgentType, req.Cwd, now)
 		s.noteMCPCall(req, now)
+		if req.Tool == "Read" && cur != nil {
+			s.noteRead(req.SessionID, req.AgentID, req.Path, *cur, now)
+		}
 		s.sweepSubagents(now)
 		s.mu.Unlock()
 	}
 
 	s.mu.RLock()
-	ans, g := s.gather(req, lk, creating, now)
+	ans, g := s.gather(req, lk, creating, cur, now)
 	s.mu.RUnlock()
 	if !decidesOn(req.Event, req.Tool) {
 		return ans, nil
@@ -102,7 +112,7 @@ func conflictAgents(c merge.Conflict) string { return c.A.ID + "\x00" + c.B.ID }
 
 // gather answers from memory and lists the candidate facts with what
 // their re-check needs. The caller holds s.mu for reading.
-func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now time.Time) (CheckEdit, gathered) {
+func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, cur *fileVersion, now time.Time) (CheckEdit, gathered) {
 	ans := CheckEdit{Ready: s.ready, Changes: []AgentChange{}, Conflicts: []ConflictStatus{}, Enforce: s.enforceMode()}
 	var g gathered
 	g.caller = s.callerOf(req.Cwd)
@@ -151,9 +161,16 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now 
 	ans.File = file
 	decides := decidesOn(req.Event, req.Tool)
 	// A fact the listener has been told never changes a decision, except a
-	// confirmed conflict in a strict block: only the others are candidates,
-	// and only candidates are re-checked.
-	strictEdit := s.enforceMode() == watcher.EnforceStrict && isEditTool(req.Tool)
+	// blocking fact (confirmed conflict, unread) at an edit: in strict
+	// always, in once until it has blocked one of the listener's edits.
+	// Only candidates are re-checked.
+	mode := s.enforceMode()
+	strictEdit := mode == watcher.EnforceStrict && isEditTool(req.Tool)
+	onceEdit := mode == watcher.EnforceOnce && isEditTool(req.Tool)
+	blocking := func(k factKey) bool {
+		told := s.mem.told(l, k, now)
+		return !told || strictEdit || (onceEdit && !s.mem.wasBlockedOn(l, k, now))
+	}
 	untold := func(k factKey) bool { return decides && !s.mem.told(l, k, now) }
 	if c, ok := s.claims.On(file); ok {
 		cs := s.claimStatus(c)
@@ -182,6 +199,25 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now 
 	sib, cands := s.siblingCandidates(req, file, creating, untold, now)
 	ans.Changes = append(ans.Changes, sib...)
 	g.cands = append(g.cands, cands...)
+	// A Write over a sibling's change the writer hasn't read.
+	if decides && req.Tool == "Write" && !creating && cur != nil && s.enforceMode() != watcher.EnforceOff {
+		if c := s.unreadCandidate(req, file, *cur); c != nil {
+			if blocking(c.key) {
+				c.told = s.mem.told(l, c.key, now)
+				g.cands = append(g.cands, c)
+			}
+		}
+	}
+	// A Write creating a file another worktree has created or claimed.
+	if decides && req.Tool == "Write" && creating && g.caller != nil && mode != watcher.EnforceOff {
+		if root, _ := s.folderOf(req.Path); root == g.caller.root {
+			moreOnce := func(k factKey) bool { return !s.mem.told(l, k, now) || !s.mem.wasBlockedOn(l, k, now) }
+			for _, c := range s.addAddCandidates(req, g.caller, file, from, mode == watcher.EnforceStrict, moreOnce) {
+				c.told = s.mem.told(l, c.key, now)
+				g.cands = append(g.cands, c)
+			}
+		}
+	}
 	sort.Slice(ans.Changes, func(i, j int) bool {
 		a, b := ans.Changes[i].Agent, ans.Changes[j].Agent
 		if a.Name != b.Name {
@@ -200,9 +236,9 @@ func (s *store) gather(req CheckEditRequest, lk listenerKey, creating bool, now 
 			})
 			if decides && g.caller != nil && (c.A.ID == callerID || c.B.ID == callerID) {
 				k := factKey{FactConflict, conflictAgents(c), f.Path}
-				if told := s.mem.told(l, k, now); !told || strictEdit {
+				if blocking(k) {
 					cand := s.conflictCandidate(g.caller, c, f, from)
-					cand.told = told
+					cand.told = s.mem.told(l, k, now)
 					g.cands = append(g.cands, cand)
 				}
 			}
@@ -418,7 +454,7 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 			if !told && !c.check {
 				continue // forgotten since it was gathered, so it was not re-checked
 			}
-			items = append(items, item{fact: c.fact, key: c.key, told: told, from: c.from, root: c.root})
+			items = append(items, item{fact: c.fact, key: c.key, told: told, blockedOn: s.mem.wasBlockedOn(l, c.key, now), from: c.from, root: c.root})
 		}
 		var say []item
 		decision, say = decide(req.Tool, mode, items)
@@ -440,6 +476,9 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 		}
 		for _, it := range say {
 			l.told[it.key] = true
+			if decision == DecisionBlock && blocks(it.fact.Kind) {
+				l.blockedOn[it.key] = true
+			}
 			f := it.fact
 			f.Told = it.told
 			if it.root != "" {

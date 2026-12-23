@@ -174,11 +174,15 @@ type CheckEditRequest struct {
 	AgentType string `json:"agent_type,omitempty"`
 	Cwd       string `json:"cwd"`
 	Path      string `json:"path,omitempty"` // empty for a tool with no file
+	// Reads: for a PreToolUse on Bash, the files its command reads, as
+	// far as the hook can tell (absolute); never the command itself. Each
+	// is answered as a Read, and Bash is never blocked.
+	Reads []string `json:"reads,omitempty"`
 }
 
 // Hook events the daemon decides on, as Claude Code names them.
 const (
-	EventPreToolUse    = "PreToolUse"    // Read, Edit, Write, NotebookEdit: warn, or block an edit
+	EventPreToolUse    = "PreToolUse"    // Read, Edit, Write, NotebookEdit: warn, or block an edit; Bash: warn about the files it reads
 	EventSessionStart  = "SessionStart"  // a roster of other agents' files; clear and compact also reset what the session was told
 	EventSubagentStart = "SubagentStart" // a roster for the new subagent
 )
@@ -253,8 +257,9 @@ type CheckEdit struct {
 	// Enforce is the daemon's enodia.enforce: off, once or strict.
 	Enforce string `json:"enforce,omitempty"`
 	// Facts are what a warning or block says, about File: every fact the
-	// listener hasn't been told, conflicts first; a strict block also
-	// repeats the confirmed conflicts it was told about (Told set).
+	// listener hasn't been told, conflicts first; a block also repeats
+	// the confirmed conflicts it was told about (Told set): in once those
+	// a Read warned about, in strict every one.
 	Facts []Fact `json:"facts,omitempty"`
 	// Roster answers SessionStart and SubagentStart: per other agent, the
 	// files it is changing, has created or has claimed, newest first.
@@ -267,6 +272,18 @@ const (
 	FactChanging = "changing" // another agent is changing (or has deleted, or renamed) the file
 	FactCreated  = "created"  // another agent has created the file
 	FactClaimed  = "claimed"  // another agent holds the file's claim
+	// FactUnread: a Write would replace the file, which another agent
+	// sharing the caller's folder changed (or created) since the caller
+	// last read it, or which the caller never read. Only with a Write; it
+	// blocks it once (every time in strict, never in off).
+	FactUnread = "unread"
+	// FactAddAdd: a Write would create the file in the caller's
+	// worktree, which another agent's worktree has created (Change "A")
+	// or claimed (Claim): merging the two would be an add/add conflict.
+	// Only with a Write of a new file; it blocks it once (in strict, a
+	// created file every time until the caller has read the other's copy;
+	// never in off).
+	FactAddAdd = "add_add"
 )
 
 // Fact is one thing another agent, or the base branch, is doing to a
@@ -286,7 +303,13 @@ type Fact struct {
 	// Enodia saw a deletion), the claim's start for claimed; absent for a
 	// conflict, which was re-checked just now.
 	At   *time.Time `json:"at,omitempty"`
-	Told bool       `json:"told,omitempty"` // told before; only in a strict block
+	Told bool       `json:"told,omitempty"` // told before, at a Read or a block; only in a block
+	// NeverRead: for unread, the caller has not read the file at all; for
+	// add_add, it has not read the other agent's copy.
+	NeverRead bool `json:"never_read,omitempty"`
+	// ReadCurrent: for add_add, the caller has read the other agent's
+	// copy since its last change (in once, the Write is still blocked once).
+	ReadCurrent bool `json:"read_current,omitempty"`
 	// For an agent known from hooks (a session's main thread or a
 	// subagent): whether it belongs to the listener's session, and works
 	// in the listener's folder.

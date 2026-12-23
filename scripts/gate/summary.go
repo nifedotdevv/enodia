@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -48,6 +49,23 @@ type Summary struct {
 	MCP        map[string]int    `json:"mcp_calls"`
 	Denied     map[string]int    `json:"denied"`
 	Calls      int               `json:"tool_calls"`
+	Usage      *Usage            `json:"usage,omitempty"` // tokens and cost
+	// HookLatency: every hook call's time as Claude Code saw it.
+	HookLatency *Latency `json:"hook_latency,omitempty"`
+	// Integration: the worktree arm's merges.
+	Integration *Integration `json:"integration,omitempty"`
+	Overhead    *Overhead    `json:"overhead,omitempty"`
+}
+
+// Overhead is how much work a run took, to set beside its pass rate:
+// what Enodia's warnings and claims cost the agents in calls and time.
+type Overhead struct {
+	ToolCalls int `json:"tool_calls"` // every tool call, the main thread's included
+	Reads     int `json:"reads"`      // Read calls (a file read through Bash is a Bash call)
+	// WarningsDelivered: Enodia's warnings the session received as
+	// context; blocks are counted apart (enodia_denies).
+	WarningsDelivered int     `json:"warnings_delivered"`
+	WallSeconds       float64 `json:"wall_seconds"` // the session's wall time
 }
 
 // hookLine is a daemon log line for a hook call:
@@ -164,21 +182,39 @@ func Summarize(out string) (Summary, error) {
 		return s, err
 	}
 	readJSON("check.json", &s.Check)
+	var in Integration
+	if readJSON("integration.json", &in) == nil {
+		s.Integration = &in
+	}
 	f, err := os.Open(filepath.Join(out, "transcript.jsonl"))
 	if err != nil {
 		return s, err
 	}
 	defer f.Close()
-	t, err := ReadTranscript(f, filepath.Join(out, "repo"))
+	task, err := FindTask(cmp.Or(s.Run.Task, "landing"))
 	if err != nil {
 		return s, err
 	}
-	s.Subagents, s.Calls, s.Denied = len(t.Agents), len(t.Calls), t.Denied
+	t, err := ReadTranscript(f, filepath.Join(out, "repo"), task.Parts)
+	if err != nil {
+		return s, err
+	}
+	s.Subagents, s.Calls, s.Denied, s.Usage = len(t.Agents), len(t.Calls), t.Denied, t.Usage
+	if len(t.HookTimes) > 0 {
+		l := latency(t.HookTimes)
+		s.HookLatency = &l
+	}
 	s.Collisions = t.Collisions()
 	s.MCP = map[string]int{}
 	for _, c := range t.Calls {
 		if strings.HasPrefix(c.Tool, daemon.MCPToolPrefix) {
 			s.MCP[strings.TrimPrefix(c.Tool, daemon.MCPToolPrefix)]++
+		}
+	}
+	o := Overhead{ToolCalls: len(t.Calls), WallSeconds: s.Run.Seconds}
+	for _, c := range t.Calls {
+		if c.Tool == "Read" {
+			o.Reads++
 		}
 	}
 	for _, h := range t.Hooks {
@@ -187,8 +223,11 @@ func Summarize(out string) (Summary, error) {
 		}
 		if h.Deny != "" {
 			s.Denies++
+		} else if strings.Contains(h.Context, "Enodia") {
+			o.WarningsDelivered++
 		}
 	}
+	s.Overhead = &o
 	if s.Run.Enodia {
 		var st daemon.Status
 		if readJSON("status-final.json", &st) == nil {
@@ -209,7 +248,11 @@ func Summarize(out string) (Summary, error) {
 
 // printSummary writes a run's numbers in words.
 func printSummary(w io.Writer, s Summary) {
-	fmt.Fprintf(w, "Enodia %v, %s, %.0f s, %d subagents, %d tool calls\n", s.Run.Enodia, s.Run.Model, s.Run.Seconds, s.Subagents, s.Calls)
+	fmt.Fprintf(w, "%s: Enodia %v, %s, %.0f s, %d subagents, %d tool calls\n", cmp.Or(s.Run.Task, "landing"), s.Run.Enodia, s.Run.Model, s.Run.Seconds, s.Subagents, s.Calls)
+	if u := s.Usage; u != nil {
+		fmt.Fprintf(w, "Tokens: %d in all (%d input, %d output, %d cache reads, %d cache writes), $%.4f\n",
+			u.Total(), u.Input, u.Output, u.CacheRead, u.CacheCreation, u.CostUSD)
+	}
 	if s.Counters != nil {
 		fmt.Fprintf(w, "Enodia: %d warnings, %d blocks, %d retries, %d edits after a warning; %d messages in the transcript\n",
 			s.Counters.Warnings, s.Counters.Blocks, s.Counters.Retries, s.Counters.EditsAfterWarning, s.Messages)
@@ -223,6 +266,9 @@ func printSummary(w io.Writer, s Summary) {
 		len(files), files, len(s.Collisions.Overwrites), len(s.Collisions.FailedEdits))
 	for _, wn := range s.Warnings {
 		fmt.Fprintf(w, "  %s %s %s %s %s about %v; then changed %v, read first %v\n", wn.Time, wn.Agent, wn.Decision, wn.Tool, wn.File, wn.Files, wn.ThenChanged, wn.ReadFirst)
+	}
+	if in := s.Integration; in != nil {
+		fmt.Fprintf(w, "Worktrees: %d, %d merged, %d with conflicts %v, %d unchanged\n", len(in.Worktrees), len(in.Merged), len(in.Conflicts), in.Conflicts, len(in.Unchanged))
 	}
 	printCheck(w, s.Check)
 }
