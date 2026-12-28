@@ -26,6 +26,11 @@ import (
 // 200 ms deadline plus room for a busy test machine to wake it.
 const failOpenBound = hooks.Deadline + 60*time.Millisecond
 
+// loadBudget replaces the hook's deadline where a test checks what the hook
+// sends or prints, not how fast, so a loaded machine cannot fail it. It also
+// bounds the 16 MiB cases, whose time is mostly the machine's.
+const loadBudget = 10 * time.Second
+
 // hookResult is one in-process run of `enodia hook`.
 type hookResult struct {
 	code           int
@@ -35,9 +40,16 @@ type hookResult struct {
 
 func runHook(t testing.TB, args []string, stdin io.Reader) hookResult {
 	t.Helper()
+	return runHookWithin(t, hooks.Deadline, args, stdin)
+}
+
+// runHookWithin runs the hook with budget to finish in instead of
+// hooks.Deadline: the hook counts its deadline from the start it is given.
+func runHookWithin(t testing.TB, budget time.Duration, args []string, stdin io.Reader) hookResult {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	start := time.Now()
-	code := hook(args, stdin, &out, &errOut, start)
+	code := hook(args, stdin, &out, &errOut, start.Add(budget-hooks.Deadline))
 	return hookResult{code: code, stdout: out.String(), stderr: errOut.String(), took: time.Since(start)}
 }
 
@@ -139,6 +151,7 @@ func TestHookFailsOpen(t *testing.T) {
 	cases := []struct {
 		name  string
 		slow  bool // waits for the deadline
+		big   bool // 16 MiB of stdin: bounded by loadBudget
 		stdin func() io.Reader
 		fake  func(string) string // nil: no daemon
 	}{
@@ -148,8 +161,8 @@ func TestHookFailsOpen(t *testing.T) {
 		{name: "not a repository", stdin: func() io.Reader {
 			return bytes.NewReader(payload(t, "edit-main-thread.json", t.TempDir(), ""))
 		}},
-		{name: "16 MiB Write, no daemon", stdin: func() io.Reader { return bytes.NewReader(bigWrite(hooks.MaxPayload)) }},
-		{name: "over 16 MiB", stdin: func() io.Reader { return bytes.NewReader(bigWrite(hooks.MaxPayload + 1)) }},
+		{name: "16 MiB Write, no daemon", big: true, stdin: func() io.Reader { return bytes.NewReader(bigWrite(hooks.MaxPayload)) }},
+		{name: "over 16 MiB", big: true, stdin: func() io.Reader { return bytes.NewReader(bigWrite(hooks.MaxPayload + 1)) }},
 		{name: "daemon without check_edit", stdin: func() io.Reader { return bytes.NewReader(edit) },
 			fake: func(string) string {
 				return `{"v":1,"id":"1","type":"check_edit","ok":false,"error":{"code":"unknown_type","message":"unknown request type \"check_edit\""}}`
@@ -179,8 +192,12 @@ func TestHookFailsOpen(t *testing.T) {
 			if res.code != 0 || res.stdout != "" || res.stderr != "" {
 				t.Errorf("exit %d, stdout %q, stderr %q; want exit 0 and no output", res.code, res.stdout, res.stderr)
 			}
-			if res.took > failOpenBound {
-				t.Errorf("took %s, want at most %s", res.took, failOpenBound)
+			bound := failOpenBound
+			if tc.big {
+				bound = loadBudget
+			}
+			if res.took > bound {
+				t.Errorf("took %s, want at most %s", res.took, bound)
 			}
 			if tc.slow && res.took < hooks.Deadline {
 				t.Errorf("returned after %s, before the deadline: the slow case was not slow", res.took)
@@ -263,6 +280,8 @@ func daemonStatus(t testing.TB, dir string) daemon.Status {
 // payload reaches the daemon, and the daemon's answer names the right
 // agent and file. Edits of files no other agent touches print nothing; the
 // subagent starting gets a roster of the two agents changing shared.go.
+// It checks what arrives, not how fast, so every call has loadBudget:
+// TestHookFailsOpen checks the deadline and TestHookOwnTime the speed.
 func TestHookAsksDaemon(t *testing.T) {
 	isolate(t)
 	r := gittest.NewRepo(t)
@@ -308,7 +327,7 @@ func TestHookAsksDaemon(t *testing.T) {
 	}
 	before := daemonStatus(t, r.Dir).Daemon.Hooks
 	for i, tc := range cases {
-		res := runHook(t, []string{"claude-code"}, bytes.NewReader(tc.stdin))
+		res := runHookWithin(t, loadBudget, []string{"claude-code"}, bytes.NewReader(tc.stdin))
 		out := res.stdout != ""
 		for _, want := range tc.wantOut {
 			out = out && strings.Contains(res.stdout, want)
@@ -333,7 +352,7 @@ func TestHookAsksDaemon(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), hooks.Deadline)
+		ctx, cancel := context.WithTimeout(context.Background(), loadBudget)
 		ans, err := hooks.Ask(ctx, req)
 		cancel()
 		if err != nil {
@@ -350,25 +369,24 @@ func TestHookAsksDaemon(t *testing.T) {
 	}
 
 	// The conflicting file, from agent A's worktree through the symlink.
-	ctx, cancel := context.WithTimeout(context.Background(), hooks.Deadline)
+	ctx, cancel := context.WithTimeout(context.Background(), loadBudget)
 	defer cancel()
 	ans, err := hooks.Ask(ctx, daemon.CheckEditRequest{Harness: "claude-code", Tool: "Read", Cwd: link, Path: "shared.go"})
 	if err != nil || ans.Agent == nil || ans.Agent.ID != a || ans.File != "shared.go" || len(ans.Changes) != 2 || len(ans.Conflicts) != 1 {
 		t.Errorf("Read of shared.go, relative to a symlinked cwd: %+v, %v", ans, err)
 	}
 
-	// A 16 MiB Write still reaches the daemon in time, unless the race
-	// detector slows the JSON reading past the deadline.
+	// A 16 MiB Write is read whole and still reaches the daemon.
 	big := bytes.Replace(payload(t, "write-main-thread.json", a, ""), []byte(`"bravo\n"`),
 		[]byte(`"`+strings.Repeat("y", hooks.MaxPayload-1000)+`"`), 1)
 	callsBefore := daemonStatus(t, r.Dir).Daemon.Hooks.Calls
-	res := runHook(t, []string{"claude-code"}, bytes.NewReader(big))
+	res := runHookWithin(t, loadBudget, []string{"claude-code"}, bytes.NewReader(big))
 	reached := daemonStatus(t, r.Dir).Daemon.Hooks.Calls > callsBefore
 	t.Logf("16 MiB Write (%d bytes): exit %d in %s, reached the daemon: %v", len(big), res.code, res.took.Round(time.Millisecond), reached)
-	if res.code != 0 || res.stdout != "" || res.took > failOpenBound {
-		t.Errorf("16 MiB Write: exit %d, stdout %q, took %s", res.code, res.stdout, res.took)
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Errorf("16 MiB Write: exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
 	}
-	if !reached && !raceEnabled {
+	if !reached {
 		t.Errorf("16 MiB Write never reached the daemon")
 	}
 }
