@@ -5,9 +5,9 @@
     "enodia": false,
     "model": "haiku",
     "claude_version": "2.1.358 (Claude Code)",
-    "started": "2026-12-28T17:35:10.343470805+01:00",
-    "seconds": 180.354612542,
-    "exit_code": 1,
+    "started": "2026-12-28T18:53:35.137691138+01:00",
+    "seconds": 69.971686878,
+    "exit_code": 0,
     "tools": [
       "Agent",
       "Read",
@@ -22,20 +22,8 @@
     "task": "landing",
     "failures": [
       "src/sections/hero.js does not exist",
-      "index.html does not load src/sections/hero.js",
       "src/sections/features.js does not exist",
-      "index.html does not load src/sections/features.js",
-      "src/sections/pricing.js does not exist",
-      "index.html does not load src/sections/pricing.js",
-      "src/sections/faq.js does not exist",
-      "index.html does not load src/sections/faq.js",
-      "no file defines the Button component",
-      "token --lantern-ink is missing from src/tokens.css",
-      "token --lantern-flame is missing from src/tokens.css",
-      "token --lantern-paper is missing from src/tokens.css",
-      "token --lantern-mist is missing from src/tokens.css",
-      "token --lantern-radius is missing from src/tokens.css",
-      "token --lantern-font is missing from src/tokens.css"
+      "src/sections/pricing.js does not exist"
     ],
     "pass": false,
     "sections": [
@@ -43,65 +31,118 @@
         "name": "hero",
         "exists": false,
         "exported": false,
-        "loaded": false
+        "loaded": true
       },
       {
         "name": "features",
         "exists": false,
         "exported": false,
-        "loaded": false
+        "loaded": true
       },
       {
         "name": "pricing",
         "exists": false,
         "exported": false,
-        "loaded": false
+        "loaded": true
       },
       {
         "name": "faq",
-        "exists": false,
-        "exported": false,
-        "loaded": false
+        "exists": true,
+        "exported": true,
+        "loaded": true
       }
     ],
-    "tokens": {
-      "missing": [
-        "--lantern-ink",
-        "--lantern-flame",
-        "--lantern-paper",
-        "--lantern-mist",
-        "--lantern-radius",
-        "--lantern-font"
+    "button": {
+      "definitions": [
+        "src/components/Button.js"
       ],
-      "wrong": null,
-      "extra": null,
-      "duplicate": null
+      "other_files": null,
+      "not_imported": null,
+      "own_buttons": null,
+      "missing_labels": null
     }
   },
-  "subagents": 0,
+  "subagents": 4,
   "enodia_messages": 0,
   "enodia_denies": 0,
   "warnings": null,
   "collisions": {
-    "shared_files": {},
+    "shared_files": {
+      "index.html": [
+        "hero",
+        "faq",
+        "features"
+      ],
+      "src/components/Button.css": [
+        "hero",
+        "faq"
+      ],
+      "src/components/Button.js": [
+        "hero",
+        "faq"
+      ],
+      "src/tokens.css": [
+        "hero",
+        "faq",
+        "features"
+      ]
+    },
     "overwrites": null,
     "failed_edits": null
   },
   "mcp_calls": {},
-  "denied": {},
-  "tool_calls": 0,
+  "denied": {
+    "Bash": 27
+  },
+  "tool_calls": 59,
+  "usage": {
+    "input_tokens": 94,
+    "output_tokens": 29735,
+    "cache_read_input_tokens": 912318,
+    "cache_creation_input_tokens": 85111,
+    "cost_usd": 0.03584435500000001,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 6
+  },
   "integration": {
-    "worktrees": null,
-    "committed": null,
-    "merged": null,
-    "conflicts": {},
+    "worktrees": [
+      "worktree-agent-a0b166e8912d8753f",
+      "worktree-agent-ad63c753ddc8fe075",
+      "worktree-agent-ad71fc7c6eaa31cc7",
+      "worktree-agent-afa6abe88a3548ed8"
+    ],
+    "committed": [
+      "worktree-agent-a0b166e8912d8753f",
+      "worktree-agent-ad63c753ddc8fe075",
+      "worktree-agent-ad71fc7c6eaa31cc7",
+      "worktree-agent-afa6abe88a3548ed8"
+    ],
+    "merged": [
+      "worktree-agent-a0b166e8912d8753f"
+    ],
+    "conflicts": {
+      "worktree-agent-ad63c753ddc8fe075": [
+        "index.html"
+      ],
+      "worktree-agent-ad71fc7c6eaa31cc7": [
+        "src/components/Button.css",
+        "src/components/Button.js"
+      ],
+      "worktree-agent-afa6abe88a3548ed8": [
+        "index.html",
+        "src/components/Button.css",
+        "src/components/Button.js"
+      ]
+    },
     "unchanged": null,
     "main_dirty": false
   },
   "overhead": {
-    "tool_calls": 0,
-    "reads": 0,
+    "tool_calls": 59,
+    "reads": 3,
     "warnings_delivered": 0,
-    "wall_seconds": 180.354612542
+    "wall_seconds": 69.971686878
   }
 }

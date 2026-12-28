@@ -8,15 +8,15 @@ Started with step 3.1. Later steps add their sections. The plan is [phase-3-plan
 
 - **Arms:** `worktree-without` (new: the `worktree` arm's subagents and merge, with no Enodia) and `worktree`, on landing and registry, 10 runs each, 40 runs, Haiku (`claude-haiku-5-5`), 2026-12-28.
 - **Why `worktree` ran again:** Claude Code moved from 2.1.355 in step 2.8 to 2.1.358, so the control is compared with `worktree` runs made beside it.
-- **One run never started.** Landing `worktree-without` run 2 failed with `API Error: Can't reach the API server` before any subagent. It is left out below, so that arm has 9 runs. `gate-results/step-3.1/report.md` is the batch's own table and counts it as a failure.
-- **Cost:** $1.05, against a cap of $1.90. The props calibration before it cost $0.03.
+- **One run was made again.** Landing `worktree-without` run 2 first failed with `API Error: Can't reach the API server` before any subagent. It was rerun the same day with the same versions, and the table has the rerun. The failed run is kept beside the run folders.
+- **Cost:** $1.09, the rerun included, against a cap of $1.90. The props calibration before it cost $0.03.
 - Summaries are in `gate-results/step-3.1/`, and the run folders in `~/enodia-gate-runs/step-3.1/`.
 
 ### Results
 
 | Task | Arm | Claude Code | Passed (95% CI) | Conflicted branches | Tool calls | Time (s) | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| landing | worktree-without | 2.1.358 | 0/9 (0–30%) | 2.2 | 56 | 83 | $0.031 |
+| landing | worktree-without | 2.1.358 | 0/10 (0–28%) | 2.3 | 57 | 82 | $0.032 |
 | landing | worktree | 2.1.358 | 3/10 (11–60%) | 1.0 | 63 | 112 | $0.034 |
 | landing | worktree (step 2.8) | 2.1.355 | 5/10 (24–76%) | 0.7 | 75 | 101 | $0.038 |
 | registry | worktree-without | 2.1.358 | 0/10 (0–28%) | 1.8 | 41 | 121 | $0.020 |
@@ -27,8 +27,8 @@ Conflicted branches, tool calls, time and cost are means per run. Intervals are 
 
 ### What it shows
 
-- **Enodia in worktrees is not shown to help.** Landing passed 3/10 with it and 0/9 without (Fisher's exact p = 0.21). Registry passed nothing either way. Phase 3's gate asks for p < 0.05.
-- **It left fewer branches in conflict on landing:** 1.0 per run against 2.2. Without Enodia, `index.html`, `Button.js` and `Button.css` conflicted; with it, only `index.html` did.
+- **Enodia in worktrees is not shown to help.** Landing passed 3/10 with it and 0/10 without (Fisher's exact p = 0.21). Registry passed nothing either way. Phase 3's gate asks for p < 0.05.
+- **It left fewer branches in conflict on landing:** 1.0 per run against 2.3. Without Enodia, `index.html`, `Button.js` and `Button.css` conflicted; with it, only `index.html` did.
 - **Registry's failures are mostly the conflicts** that step 3.2 is about: `plugins/registry.go` and `PLUGINS.md` conflicted in 9 of 10 runs without Enodia and all 10 with it.
 - **Isolation is most of the cost.** In step 2.8 the shared folder without Enodia passed 8/10 on landing and 10/10 on registry. In worktrees without Enodia, nothing passed. Those are different Claude Code versions, so this is not a like-for-like test.
 - **The version change shows no clear effect.** `worktree` went from 5/10 to 3/10 on landing (p = 0.65) and stayed at 0/10 on registry. Ten runs cannot show a change of that size either way.
