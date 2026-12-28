@@ -6,9 +6,9 @@
 //	                   the task's starting repository, in a new folder
 //	gate check [-json] [-task T] DIR
 //	                   the work in DIR against TASK.md (exit 1 if it fails)
-//	gate run [-task T] [-arm with|without|worktree|worktree-strict] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	gate run [-task T] [-arm with|without|worktree-without|worktree|worktree-strict] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   one session in one arm (see Arms), kept in OUT
-//	gate batch [-tasks landing,props,registry] [-arms with,without,worktree,worktree-strict] [-n 10] [-budget USD] [-runs N] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
+//	gate batch [-tasks landing,props,registry] [-arms with,without,worktree-without,worktree,worktree-strict] [-n 10] [-budget USD] [-runs N] [-model haiku] [-timeout 30m] [-enodia bin/enodia] OUT
 //	                   n runs of each task in each arm, into OUT/<task>/<arm>/<NN>,
 //	                   arms alternating, runs already summarized skipped, stopping at -budget
 //	                   or after -runs runs (the next batch carries on)
@@ -108,7 +108,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var arm, model, bin *string
 		var timeout *time.Duration
 		task, fs := flags("run", args[1:], stderr, func(fs *flag.FlagSet) {
-			arm = fs.String("arm", "with", "with Enodia, without it, or worktree or worktree-strict: with it (enforce once or strict), each subagent in its own worktree")
+			arm = fs.String("arm", "with", "with Enodia, without it, or each subagent in its own worktree: worktree-without (no Enodia), worktree (enforce once) or worktree-strict")
 			model = fs.String("model", "haiku", "Claude Code's model")
 			timeout = fs.Duration("timeout", 30*time.Minute, "how long the session may take")
 			bin = fs.String("enodia", "bin/enodia", "the enodia binary")

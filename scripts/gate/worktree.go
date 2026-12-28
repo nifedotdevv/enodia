@@ -12,7 +12,12 @@ import (
 // Enodia and every subagent in its own git worktree, merged afterwards,
 // so Enodia's merge checks see real conflicts and can block; that last
 // with enodia.enforce at once (worktree) or strict (worktree-strict).
-var Arms = []string{"with", "without", "worktree", "worktree-strict"}
+// worktree-without is the worktree arms' control: the same subagents,
+// worktrees and merges, without Enodia.
+var Arms = []string{"with", "without", "worktree-without", "worktree", "worktree-strict"}
+
+// armEnodia reports whether an arm installs and runs Enodia.
+func armEnodia(arm string) bool { return arm != "without" && arm != "worktree-without" }
 
 // armEnforce is the enodia.enforce an arm runs with: once (the default)
 // unless it says strict.
