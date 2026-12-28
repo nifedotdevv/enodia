@@ -77,7 +77,7 @@ const wires = [84, 300, 516].map((x) => ({
     position: relative;
     z-index: 2;
     margin-top: 0;
-    padding-block: 112px 124px;
+    padding-block: var(--section);
     border-radius: 24px 24px 0 0;
     border-block: 1px solid var(--rule-navy);
     background: var(--navy);
@@ -91,15 +91,10 @@ const wires = [84, 300, 516].map((x) => ({
   .how-copy .h2 {
     max-width: 12em;
     color: var(--on-navy);
-    font-size: clamp(38px, 4.2vw, 54px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.06;
     text-wrap: balance;
   }
   .how-copy .h2 strong {
     display: block;
-    font-weight: 600;
   }
   .lede {
     max-width: 35em;
@@ -269,13 +264,10 @@ const wires = [84, 300, 516].map((x) => ({
   }
   @media (max-width: 600px) {
     .how {
-      padding-block: 72px 80px;
+      padding-block: var(--section);
     }
     .how-grid {
       gap: 32px;
-    }
-    .how-copy .h2 {
-      font-size: 38px;
     }
     .merge-panel {
       padding: 16px;

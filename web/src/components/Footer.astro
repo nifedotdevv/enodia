@@ -9,7 +9,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     <div class="footer-panel on-navy" data-reveal>
       <div class="footer-arc" aria-hidden="true"></div>
       <div class="footer-cta">
-        <h2>Let your agents work <strong>like a team.</strong></h2>
+        <h2 class="h2">Let your agents work <strong>like a team.</strong></h2>
         <div class="footer-actions">
           <div class="command"><CopyCommand cmd={INSTALL_CMD} tone="paper" label="Copy the Enodia install command" /></div>
           <a class="btn btn-secondary" href={REPO}><GitHubMark size={16} />GitHub</a>
@@ -61,14 +61,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     max-width: 12em;
     margin-top: 0;
     color: var(--on-navy);
-    font-size: clamp(40px, 5vw, 60px);
-    font-weight: 400;
-    letter-spacing: -0.04em;
-    line-height: 1.04;
     text-wrap: balance;
-  }
-  .footer-cta h2 strong {
-    font-weight: 600;
   }
   .footer-actions {
     display: flex;
@@ -155,7 +148,6 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     }
     .footer-cta h2 {
       max-width: 10em;
-      font-size: 42px;
     }
     .footer-actions {
       align-items: stretch;

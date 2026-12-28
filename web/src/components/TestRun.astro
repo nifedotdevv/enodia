@@ -37,7 +37,7 @@ const events = [
 
 <style>
   .impact {
-    padding-block: 112px 136px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .section-head {
@@ -47,13 +47,6 @@ const events = [
   }
   .section-head .h2 {
     margin-top: 0;
-    font-size: clamp(36px, 4.1vw, 48px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-  }
-  .section-head .h2 strong {
-    font-weight: 600;
   }
   .section-head .lede {
     margin-top: 14px;
@@ -149,10 +142,7 @@ const events = [
   }
   @media (max-width: 560px) {
     .impact {
-      padding-block: 76px 88px;
-    }
-    .section-head .h2 {
-      font-size: 36px;
+      padding-block: var(--section);
     }
     .timeline {
       grid-template-columns: minmax(0, 1fr);

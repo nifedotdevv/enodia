@@ -46,7 +46,7 @@
 
   --max: 1120px;
   --gutter: clamp(20px, 4vw, 32px);
-  --section: clamp(72px, 8.4vw, 120px);
+  --section: clamp(72px, 8.4vw, 112px);
   --lede-gap: 20px;
   --content-gap: 48px;
 
@@ -169,11 +169,15 @@ kbd {
 }
 
 .h2 {
-  font-size: clamp(30px, 4.2vw, 40px);
-  line-height: 1.15;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-size: clamp(36px, 4.1vw, 52px);
+  line-height: 1.08;
+  font-weight: 400;
+  letter-spacing: -0.035em;
   text-wrap: balance;
+}
+
+.h2 strong {
+  font-weight: 600;
 }
 
 .lede {

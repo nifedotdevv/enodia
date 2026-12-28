@@ -115,7 +115,7 @@ const categories = [
 
 <style>
   .faq {
-    padding-block: 112px 128px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .faq-head {
@@ -126,13 +126,6 @@ const categories = [
   .faq-head .h2 {
     margin-top: 0;
     color: var(--ink);
-    font-size: clamp(36px, 4.1vw, 48px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-  }
-  .faq-head .h2 strong {
-    font-weight: 600;
   }
   .faq-head .lede {
     max-width: 40em;
@@ -308,10 +301,7 @@ const categories = [
   }
   @media (max-width: 560px) {
     .faq {
-      padding-block: 76px 88px;
-    }
-    .faq-head .h2 {
-      font-size: 35px;
+      padding-block: var(--section);
     }
     .faq-head .lede {
       font-size: 14px;

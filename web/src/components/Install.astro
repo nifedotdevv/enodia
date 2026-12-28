@@ -44,7 +44,7 @@ const commands = [
 
 <style>
   .install {
-    padding-block: 112px 124px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .install-grid {
@@ -170,14 +170,7 @@ const commands = [
     max-width: 10em;
     margin-top: 0;
     color: var(--ink);
-    font-size: clamp(38px, 4vw, 52px);
-    font-weight: 400;
-    letter-spacing: -0.04em;
-    line-height: 1.06;
     text-wrap: balance;
-  }
-  .install-copy .h2 strong {
-    font-weight: 600;
   }
   .lede {
     max-width: 34em;
@@ -209,7 +202,7 @@ const commands = [
   }
   @media (max-width: 560px) {
     .install {
-      padding-block: 76px 88px;
+      padding-block: var(--section);
     }
     .terminal-commands {
       padding-inline: 14px;
@@ -229,9 +222,6 @@ const commands = [
     }
     .step-heading h3 {
       font-size: 13px;
-    }
-    .install-copy .h2 {
-      font-size: 38px;
     }
   }
 </style>
