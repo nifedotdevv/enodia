@@ -9,7 +9,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     <div class="footer-panel on-navy" data-reveal>
       <div class="footer-arc" aria-hidden="true"></div>
       <div class="footer-cta">
-        <h2>Let your agents work <strong>like a team.</strong></h2>
+        <h2 class="h2">Let your agents work <strong>like a team.</strong></h2>
         <div class="footer-actions">
           <div class="command"><CopyCommand cmd={INSTALL_CMD} tone="paper" label="Copy the Enodia install command" /></div>
           <a class="btn btn-secondary" href={REPO}><GitHubMark size={16} />GitHub</a>
@@ -38,7 +38,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     min-height: 420px;
     padding: 64px 64px 24px;
     overflow: hidden;
-    border-radius: 24px;
+    border-radius: var(--r-panel);
     border: 1px solid var(--rule-navy);
     background: var(--navy);
   }
@@ -61,14 +61,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     max-width: 12em;
     margin-top: 0;
     color: var(--on-navy);
-    font-size: clamp(40px, 5vw, 60px);
-    font-weight: 400;
-    letter-spacing: -0.04em;
-    line-height: 1.04;
     text-wrap: balance;
-  }
-  .footer-cta h2 strong {
-    font-weight: 600;
   }
   .footer-actions {
     display: flex;
@@ -82,7 +75,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
   .command :global(.cmd) {
     min-height: 48px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-control);
   }
   .command :global(.copy) {
     color: var(--ink-muted);
@@ -110,6 +103,9 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     color: var(--on-navy-muted);
   }
   .footer-brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     color: var(--on-navy);
     font-size: 12px;
     font-weight: 600;
@@ -122,17 +118,22 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px 22px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.07em;
     text-transform: uppercase;
   }
   .footer-row li {
     display: inline-flex;
-    min-height: 36px;
+    min-height: 44px;
     align-items: center;
   }
   .footer-row a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
     color: var(--on-navy-muted);
     text-decoration: none;
     transition: color 150ms var(--ease-out);
@@ -144,7 +145,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     .footer-panel {
       min-height: 0;
       padding: 40px 24px 18px;
-      border-radius: 18px;
+      border-radius: var(--r-panel);
     }
     .footer-arc {
       top: -230px;
@@ -155,7 +156,6 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     }
     .footer-cta h2 {
       max-width: 10em;
-      font-size: 42px;
     }
     .footer-actions {
       align-items: stretch;
@@ -171,6 +171,9 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
       align-items: flex-start;
       flex-direction: column;
       margin-top: 48px;
+    }
+    .footer-row a {
+      justify-content: flex-start;
     }
     .footer-row ul {
       justify-content: flex-start;

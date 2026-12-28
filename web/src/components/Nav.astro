@@ -34,7 +34,7 @@ const links = [
     top: 32px;
     left: 0;
     right: 0;
-    width: min(1200px, calc(100% - 48px));
+    width: min(var(--max), calc(100% - 2 * var(--gutter)));
     margin-inline: auto;
   }
   .nav-wrap {
@@ -45,8 +45,8 @@ const links = [
   .brand {
     display: grid;
     flex: none;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     place-items: center;
     border-radius: 50%;
     background: var(--ink);
@@ -64,9 +64,15 @@ const links = [
     padding: 0;
     list-style: none;
   }
-  .desktop-links a,
   .github {
-    font-size: 11px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .desktop-links a {
+    font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.08em;
     line-height: 1;
@@ -90,7 +96,7 @@ const links = [
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-height: 40px;
+    min-height: 44px;
     margin-left: auto;
     padding: 0 18px 0 16px;
     border-radius: 999px;
@@ -98,13 +104,10 @@ const links = [
     background: var(--surface);
     box-shadow: 0 6px 18px var(--shadow);
     color: var(--ink);
-    font-weight: 600;
-    transition: box-shadow 150ms var(--ease-out), transform 150ms var(--ease-out);
+    transition: border-color 150ms var(--ease-out);
   }
   .github:hover {
-    border-color: rgb(236 234 230 / 0.22);
-    box-shadow: 0 9px 22px var(--shadow);
-    transform: translateY(-1px);
+    border-color: var(--ink);
   }
   .mobile-menu {
     display: none;
@@ -113,8 +116,8 @@ const links = [
   }
   .mobile-menu summary {
     display: grid;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     align-content: center;
     justify-items: center;
     gap: 5px;
@@ -135,7 +138,7 @@ const links = [
   }
   .mobile-menu ul {
     position: absolute;
-    top: 48px;
+    top: 52px;
     right: 0;
     display: grid;
     gap: 2px;
@@ -143,7 +146,7 @@ const links = [
     margin: 0;
     padding: 8px;
     border: 1px solid var(--rule);
-    border-radius: 12px;
+    border-radius: var(--r-card);
     background: var(--surface);
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
     list-style: none;
@@ -151,11 +154,11 @@ const links = [
   .mobile-menu a {
     display: flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--r-control);
     color: var(--ink);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.07em;
     text-decoration: none;
@@ -167,7 +170,6 @@ const links = [
   @media (max-width: 767px) {
     .site-nav {
       top: 20px;
-      width: calc(100% - 48px);
     }
     .desktop-links {
       display: none;

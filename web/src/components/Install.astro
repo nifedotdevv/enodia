@@ -12,6 +12,11 @@ const commands = [
 
 <section class="install defer" id="install" aria-labelledby="install-title">
   <div class="wrap install-grid">
+    <div class="install-copy">
+      <h2 class="h2" id="install-title">Get started in four steps.</h2>
+      <p class="lede">Install Enodia, check your repository, create one worktree for each agent, then start the watcher.</p>
+      <p class="requirements">Needs Go 1.24+ and Git 2.38+. <a href={`${REPO}/blob/main/README.md`}>Read the install guide</a>.</p>
+    </div>
     <div class="terminal-shell lift-card" data-reveal>
       <div class="terminal-card">
         <div class="terminal-titlebar">
@@ -34,17 +39,12 @@ const commands = [
         </ol>
       </div>
     </div>
-    <div class="install-copy">
-      <h2 class="h2" id="install-title">Get started in four steps.</h2>
-      <p class="lede">Install Enodia, check your repository, create one worktree for each agent, then start the watcher.</p>
-      <p class="requirements">Needs Go 1.24+ and Git 2.38+. <a href={`${REPO}/blob/main/README.md`}>Read the install guide</a>.</p>
-    </div>
   </div>
 </section>
 
 <style>
   .install {
-    padding-block: 112px 124px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .install-grid {
@@ -58,12 +58,12 @@ const commands = [
     grid-area: terminal;
     padding: 0;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--r-card);
     background: transparent;
   }
   .terminal-card {
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: var(--r-card);
     border: 1px solid var(--rule);
     background: var(--surface);
   }
@@ -75,7 +75,7 @@ const commands = [
     padding: 0 20px;
     border-bottom: 1px solid var(--rule);
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
   }
   .terminal-titlebar strong {
     color: var(--ink);
@@ -131,7 +131,7 @@ const commands = [
     min-width: 0;
     min-height: 58px;
     padding: 0 6px 0 12px;
-    border-radius: 8px;
+    border-radius: var(--r-control);
     color: var(--ink);
     font-size: 16px;
     line-height: 1.45;
@@ -170,14 +170,7 @@ const commands = [
     max-width: 10em;
     margin-top: 0;
     color: var(--ink);
-    font-size: clamp(38px, 4vw, 52px);
-    font-weight: 400;
-    letter-spacing: -0.04em;
-    line-height: 1.06;
     text-wrap: balance;
-  }
-  .install-copy .h2 strong {
-    font-weight: 600;
   }
   .lede {
     max-width: 34em;
@@ -202,18 +195,14 @@ const commands = [
       grid-template-areas: 'copy' 'terminal';
       gap: 28px;
     }
-    .terminal-shell {
-      width: min(100%, 620px);
-      margin-inline: auto;
-    }
+    .terminal-shell,
     .install-copy {
-      max-width: 620px;
-      margin-inline: auto;
+      width: min(100%, 720px);
     }
   }
   @media (max-width: 560px) {
     .install {
-      padding-block: 76px 88px;
+      padding-block: var(--section);
     }
     .terminal-commands {
       padding-inline: 14px;
@@ -232,10 +221,7 @@ const commands = [
       padding-inline: 14px;
     }
     .step-heading h3 {
-      font-size: 13px;
-    }
-    .install-copy .h2 {
-      font-size: 38px;
+      font-size: 14px;
     }
   }
 </style>

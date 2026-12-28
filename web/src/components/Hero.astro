@@ -128,7 +128,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
        copy (--drop), so the copy's centre stays at the same height. */
     container-type: inline-size;
     --ring: min(100svh / 900, 1px);
-    --margin: calc(50cqw - min(600px, 50cqw - 24px));
+    --margin: calc(50cqw - min(var(--max) / 2, 50cqw - var(--gutter)));
     --reach: calc(100cqw - var(--margin));
     --drop: calc(max(0px, min(100svh, 1152px) - 900px) / 2);
   }
@@ -244,6 +244,13 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* The commit dot is solid, so it stays crisp while the chip moves. */
+  .snap svg circle {
+    fill: #8f9fd8;
+  }
+  .traveler[data-alert='true'] .snap svg circle {
+    fill: var(--amber-ink);
+  }
   .traveler[data-alert='true'] .snap {
     border-color: rgb(243 128 92 / 0.8);
     color: #fff;
@@ -258,7 +265,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'copy';
     align-content: start;
-    width: min(1200px, calc(100% - 48px));
+    width: min(var(--max), calc(100% - 2 * var(--gutter)));
     min-height: min(120svh, 1152px);
     margin-inline: auto;
     padding-top: calc(max(128px, 168 * var(--ring)) + var(--drop));
@@ -306,21 +313,18 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     margin-top: max(28px, 36 * var(--ring));
     padding: 0 max(22px, 28 * var(--ring));
     border: 1px solid #c94320;
-    border-radius: 5px;
+    border-radius: var(--r-control);
     background: #c94320;
     color: #fff;
-    font-size: max(12px, 14 * var(--ring));
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    font-size: max(14px, 16 * var(--ring));
+    font-weight: 600;
     line-height: 1;
     text-decoration: none;
-    text-transform: uppercase;
-    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
   }
   .primary:hover {
     border-color: #b83d20;
     background: #b83d20;
-    transform: translateY(-1px);
   }
   .primary:focus-visible {
     outline: 2px solid var(--focus);
@@ -354,7 +358,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
   .metric span {
     margin-top: 6px;
     color: var(--chip-ink);
-    font-size: max(13px, 15 * var(--ring));
+    font-size: max(14px, 16 * var(--ring));
     font-weight: 500;
     line-height: 1.35;
     white-space: nowrap;
@@ -391,24 +395,24 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
        hero's foot) stays well below the metrics. */
     .hero {
       --ring: 0.7px;
-      min-height: 1200px;
+      min-height: 1120px;
     }
     .arc-desktop {
       width: 1008px;
       height: 630px;
     }
     .hero-inner {
-      min-height: 1200px;
+      min-height: 1120px;
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto;
       grid-template-areas: 'copy' 'metrics';
-      width: calc(100% - 48px);
+      width: calc(100% - 2 * var(--gutter));
       padding-top: 144px;
       padding-bottom: 44px;
     }
     /* Keep both full headline lines clear of the arc at tablet widths. */
     h1 {
-      font-size: min(84 * var(--ring), (100cqw - 48px) / 13.5);
+      font-size: min(84 * var(--ring), (100cqw - 2 * var(--gutter)) / 13.5);
     }
     .intro {
       max-width: 25em;
@@ -455,7 +459,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto;
       grid-template-areas: 'copy' 'metrics';
-      width: calc(100% - 48px);
+      width: calc(100% - 2 * var(--gutter));
       min-height: 0;
       padding-top: 132px;
       padding-bottom: 56px;
@@ -472,7 +476,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     .intro {
       max-width: none;
       margin-top: 16px;
-      font-size: 17px;
+      font-size: 16px;
       line-height: 1.5;
     }
     .primary {
@@ -494,7 +498,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
       min-height: 48px;
     }
     .metric strong {
-      font-size: 23px;
+      font-size: 22px;
     }
     .metric span {
       max-width: 110px;

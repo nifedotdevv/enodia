@@ -1,10 +1,7 @@
 ---
 import { metrics } from '../data/metrics';
 
-const scenarios = [
-  { name: 'Two worktrees', active: true },
-  { name: 'One agent lands first' },
-];
+const scenarios = ['Two worktrees', 'One agent lands first'];
 ---
 
 <section class="scenarios defer" id="problem" aria-labelledby="scenario-title">
@@ -15,9 +12,7 @@ const scenarios = [
     <div class="scenario-grid">
       <ul class="scenario-list" role="list" aria-label="Enodia scenarios">
         {scenarios.map((scenario) => (
-          <li class:list={{ active: scenario.active }}>
-            <span class="scenario-name">{scenario.name}</span>
-          </li>
+          <li>{scenario}</li>
         ))}
       </ul>
       <div class="scenario-panel" data-reveal>
@@ -47,7 +42,7 @@ const scenarios = [
 
 <style>
   .scenarios {
-    padding-block: 112px 124px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .section-head {
@@ -58,18 +53,11 @@ const scenarios = [
   .section-head .h2 {
     margin-top: 0;
     color: var(--ink);
-    font-size: clamp(36px, 4.1vw, 48px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-  }
-  .section-head .h2 strong {
-    font-weight: 600;
   }
   .scenario-grid {
     display: grid;
     grid-template-columns: minmax(190px, 0.72fr) minmax(0, 1.8fr);
-    align-items: center;
+    align-items: start;
     gap: clamp(40px, 7vw, 96px);
     margin-top: 64px;
   }
@@ -78,37 +66,13 @@ const scenarios = [
     gap: 8px;
   }
   .scenario-list li {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 54px;
-    padding: 8px 0 8px 18px;
-    color: var(--ink-faint);
+    color: var(--ink-muted);
     font-size: 14px;
     line-height: 1.35;
   }
-  .scenario-list li::before {
-    position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: transparent;
-    content: '';
-  }
-  .scenario-list li.active {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .scenario-list li.active::before {
-    background: var(--amber);
-  }
   .scenario-panel {
     padding: 12px;
-    border-radius: 16px;
+    border-radius: var(--r-card);
     border: 1px solid var(--rule);
     background: var(--surface);
   }
@@ -117,7 +81,7 @@ const scenarios = [
     grid-template-columns: repeat(3, minmax(0, 1fr));
     min-height: 74px;
     padding: 12px 18px;
-    border-radius: 10px;
+    border-radius: var(--r-card);
     background: var(--surface-2);
   }
   .stats-strip div {
@@ -135,7 +99,7 @@ const scenarios = [
   }
   .stats-strip span {
     color: var(--ink-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
   .stats-strip i {
     margin-left: auto;
@@ -155,7 +119,7 @@ const scenarios = [
     flex-direction: column;
     align-items: flex-start;
     padding: 22px;
-    border-radius: 12px;
+    border-radius: var(--r-card);
   }
   .problem-card {
     background: var(--surface-2);
@@ -197,7 +161,7 @@ const scenarios = [
   .case-card p {
     margin-top: 8px;
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.55;
   }
   .case-card p code {
@@ -213,7 +177,7 @@ const scenarios = [
     margin-top: auto;
     padding-top: 18px;
     color: var(--amber-ink);
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.1em;
     line-height: 1.2;
@@ -235,10 +199,7 @@ const scenarios = [
   }
   @media (max-width: 560px) {
     .scenarios {
-      padding-block: 76px 88px;
-    }
-    .section-head .h2 {
-      font-size: 36px;
+      padding-block: var(--section);
     }
     .scenario-list {
       grid-template-columns: minmax(0, 1fr);
@@ -255,7 +216,7 @@ const scenarios = [
       gap: 0;
     }
     .stats-strip strong {
-      font-size: 19px;
+      font-size: 22px;
     }
     .stats-strip i {
       position: absolute;
@@ -263,7 +224,7 @@ const scenarios = [
       right: 0;
     }
     .stats-strip span {
-      font-size: 9px;
+      font-size: 12px;
     }
     .scenario-cards {
       grid-template-columns: minmax(0, 1fr);

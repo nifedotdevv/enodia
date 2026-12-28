@@ -115,7 +115,7 @@ const categories = [
 
 <style>
   .faq {
-    padding-block: 112px 128px;
+    padding-block: var(--section);
     background: var(--paper);
   }
   .faq-head {
@@ -126,19 +126,12 @@ const categories = [
   .faq-head .h2 {
     margin-top: 0;
     color: var(--ink);
-    font-size: clamp(36px, 4.1vw, 48px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-  }
-  .faq-head .h2 strong {
-    font-weight: 600;
   }
   .faq-head .lede {
-    max-width: 40em;
+    max-width: var(--measure);
     margin-top: 14px;
     color: var(--ink-muted);
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.6;
   }
   .faq-grid {
@@ -167,7 +160,7 @@ const categories = [
     color: var(--ink-faint);
     cursor: pointer;
     font: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.09em;
     line-height: 1.25;
@@ -199,23 +192,21 @@ const categories = [
   .ask p {
     margin-bottom: 12px;
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.5;
   }
   .ask a {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 38px;
+    min-height: 44px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--r-control);
     background: var(--tint);
     color: var(--chip-ink);
-    font-size: 10px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.07em;
     text-decoration: none;
-    text-transform: uppercase;
     transition: background-color 150ms var(--ease-out);
   }
   .ask a:hover {
@@ -227,7 +218,7 @@ const categories = [
   .panel-name {
     margin: 0 0 8px;
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
   }
   :global(.js) .panel-name {
@@ -243,7 +234,7 @@ const categories = [
     margin-bottom: 6px;
     border: 1px solid transparent;
     border-bottom-color: var(--rule);
-    border-radius: 10px;
+    border-radius: var(--r-card);
     transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
   }
   .panel details[open] {
@@ -258,7 +249,7 @@ const categories = [
     padding: 12px 18px;
     color: var(--ink);
     cursor: pointer;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.45;
     list-style: none;
@@ -279,7 +270,7 @@ const categories = [
     content: '−';
   }
   .panel details p {
-    max-width: 52em;
+    max-width: calc(var(--measure) + 66px);
     padding: 0 48px 18px 18px;
     color: var(--ink-muted);
     font-size: 14px;
@@ -308,20 +299,20 @@ const categories = [
   }
   @media (max-width: 560px) {
     .faq {
-      padding-block: 76px 88px;
-    }
-    .faq-head .h2 {
-      font-size: 35px;
+      padding-block: var(--section);
     }
     .faq-head .lede {
       font-size: 14px;
     }
     .tablist {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 2px 8px;
     }
     .tablist button {
-      min-height: 38px;
-      font-size: 9px;
+      min-height: 44px;
+      font-size: 12px;
+      letter-spacing: 0.02em;
     }
     .panel summary {
       gap: 12px;
@@ -331,7 +322,7 @@ const categories = [
     }
     .panel details p {
       padding: 0 14px 16px 12px;
-      font-size: 13px;
+      font-size: 14px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

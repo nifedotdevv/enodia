@@ -77,8 +77,8 @@ const wires = [84, 300, 516].map((x) => ({
     position: relative;
     z-index: 2;
     margin-top: 0;
-    padding-block: 112px 124px;
-    border-radius: 24px 24px 0 0;
+    padding-block: var(--section);
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
     border-block: 1px solid var(--rule-navy);
     background: var(--navy);
   }
@@ -91,18 +91,13 @@ const wires = [84, 300, 516].map((x) => ({
   .how-copy .h2 {
     max-width: 12em;
     color: var(--on-navy);
-    font-size: clamp(38px, 4.2vw, 54px);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.06;
     text-wrap: balance;
   }
   .how-copy .h2 strong {
     display: block;
-    font-weight: 600;
   }
   .lede {
-    max-width: 35em;
+    max-width: var(--measure);
     margin-top: 20px;
     color: rgb(241 240 238 / 0.72);
     font-size: 16px;
@@ -159,7 +154,7 @@ const wires = [84, 300, 516].map((x) => ({
     padding: 20px;
     overflow: hidden;
     border: 1px solid rgb(241 240 238 / 0.08);
-    border-radius: 16px;
+    border-radius: var(--r-card);
     background: radial-gradient(ellipse at 50% 20%, rgb(255 255 255 / 0.07), transparent 60%), var(--navy-raised);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 20px 60px rgb(0 0 0 / 0.4);
   }
@@ -227,14 +222,14 @@ const wires = [84, 300, 516].map((x) => ({
     position: relative;
     z-index: 2;
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--r-card);
     border: 1px solid var(--rule);
     background: var(--surface);
     color: var(--ink);
   }
   .conflict-record h3 {
     margin-bottom: 4px;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 20px;
   }
@@ -248,7 +243,7 @@ const wires = [84, 300, 516].map((x) => ({
     min-height: 40px;
     border-top: 1px solid var(--rule);
     color: var(--chip-ink);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.4;
   }
   .record-mark {
@@ -266,20 +261,13 @@ const wires = [84, 300, 516].map((x) => ({
     .how-copy .h2 {
       max-width: 15em;
     }
-    .merge-panel {
-      width: min(100%, 600px);
-      margin-inline: auto;
-    }
   }
   @media (max-width: 600px) {
     .how {
-      padding-block: 72px 80px;
+      padding-block: var(--section);
     }
     .how-grid {
       gap: 32px;
-    }
-    .how-copy .h2 {
-      font-size: 38px;
     }
     .merge-panel {
       padding: 16px;
