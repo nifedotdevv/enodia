@@ -211,8 +211,8 @@ The PRD's Phase 3 was "speculative merge, breaking changes, benchmark runs", wit
 ## Safety rules this plan touches
 
 - **Read-only toward user code:** kept. The merge driver runs only inside a merge the user (or `gate`, as the user's stand-in) started, writes only git's own temp file, and leaves git to write the work tree, index and commit. The daemon never runs a merge.
-- **Install's writes:** install now also writes `.git/config` (only keys under `merge.enodia.`) and `info/attributes` (a marked block), and only when the user runs `enodia install merge-driver`. The daemon still never writes settings.
-- **`gitx`:** two new forms, each with a test that it refuses everything else. `config --local` sets or unsets only keys under `merge.enodia.`, for install and uninstall. `merge-file -p` takes three file paths, optionally with `--union`, `--marker-size` and `-L` labels, and only writes to stdout, for the driver. The daemon's override of `merge.enodia.driver` goes through `GIT_CONFIG_COUNT`, never `-c`.
+- **Install's writes:** install now also writes `.git/config` (`merge.enodia.*` and `merge.default`) and, for chosen patterns, `info/attributes` (a marked block), and only when the user runs `enodia install merge-driver`. The daemon still never writes settings.
+- **`gitx`:** new forms, each with a test that it refuses everything else. `config --local` sets or unsets only `merge.enodia.name`, `.driver`, `.recursive` and `merge.default` (only to or from `enodia`), for install and uninstall. `merge-file -p` takes three files and only writes to stdout. `check-attr` reads `linguist-generated` for one path. The daemon's override of `merge.enodia.driver` goes through `GIT_CONFIG_COUNT`, never `-c`.
 - **No agent code runs:** kept (decision 2).
 - **Facts, not free text:** the hotspot notice gives agents, files and line positions, never lines.
 
