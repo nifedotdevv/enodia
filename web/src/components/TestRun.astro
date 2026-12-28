@@ -75,7 +75,7 @@ const events = [
   .moment-4 { transform: translateY(96px); }
   .time {
     color: var(--ink);
-    font-size: clamp(32px, 3.2vw, 40px);
+    font-size: clamp(30px, 3.2vw, 40px);
     font-weight: 400;
     letter-spacing: -0.04em;
     line-height: 1;
@@ -103,17 +103,19 @@ const events = [
   .event-name {
     margin-top: 12px;
     color: var(--ink);
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.35;
   }
   .event-detail {
     margin-top: 6px;
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.5;
   }
   .source {
+    max-width: var(--measure);
+    margin-inline: auto;
     margin-top: 132px;
     color: var(--ink-faint);
     font-size: 12px;
@@ -137,6 +139,8 @@ const events = [
     .moment:nth-child(2) { transform: translateY(24px); }
     .moment:nth-child(4) { transform: translateY(24px); }
     .source {
+    max-width: var(--measure);
+    margin-inline: auto;
       margin-top: 48px;
     }
   }
@@ -156,6 +160,8 @@ const events = [
       transform: none;
     }
     .source {
+    max-width: var(--measure);
+    margin-inline: auto;
       margin-top: 32px;
       text-align: left;
     }
