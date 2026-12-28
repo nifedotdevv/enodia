@@ -158,12 +158,12 @@ Batches of real sessions cost money. Each batch states its runs, estimate and ca
   - First measure where the hook's ~10 ms goes: Go runtime start, package init (`GODEBUG=inittrace=1`), reading stdin, the dial and the answer.
   - Then shrink what is Enodia's: no package-level work the hook path doesn't need (the hook runs from the full `enodia` binary), a smaller binary for the hook path if that helps, and stdin read in one call.
   - The plan's Plan B, `mcp_tool` hooks through the session's MCP server (3 ms transport in the spike), is measured as an alternative. It is adopted only if it fails open as the command hook does.
-- **The 16 MiB test:** `TestHookAsksDaemon`'s 16 MiB Write case failed twice on a loaded machine (205 ms, past the hook's 200 ms deadline), and passed on rerun and in CI. The case checks two things: that a 16 MiB payload is read whole and reaches the daemon, and that the hook fails open in time. The test keeps both, but stops asserting the daemon was reached when `/bin/true`'s time in the same test shows the machine is loaded. It skips that half with a logged reason, and a quiet run still fails if the payload doesn't arrive.
+- **The 16 MiB test:** `TestHookAsksDaemon`'s 16 MiB Write case failed on loaded machines, CI's macOS runner included (201 to 205 ms, past the hook's 200 ms deadline). That test checks what reaches the daemon, so it now gives every call a 10 s budget instead of the deadline. `TestHookFailsOpen` still checks the deadline, with the same 10 s bound on its two 16 MiB cases, and `TestHookOwnTime` the speed.
 
 **Acceptance tests**
 
 - On a quiet machine, with the numbers in the report: the hook's own time under 10 ms at p99 (the plan's target since step 2.8), and Claude Code's time per call under 50 ms at p99 (the PRD's budget). If Claude Code's own share keeps that out of reach, the report says by how much, from the measurements.
-- `TestHookAsksDaemon` passes 20 times in a row under a synthetic load (a CPU-bound process per core), and still fails if the hook drops a 16 MiB payload on a quiet run.
+- `TestHookAsksDaemon` passes 20 times in a row under a synthetic load (a CPU-bound process per core), and still fails if the hook drops a 16 MiB payload.
 - `TestHookOwnTime` keeps its 10 ms limit.
 
 **Risks**
