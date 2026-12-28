@@ -103,6 +103,9 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     color: var(--on-navy-muted);
   }
   .footer-brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     color: var(--on-navy);
     font-size: 12px;
     font-weight: 600;
@@ -122,10 +125,14 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
   }
   .footer-row li {
     display: inline-flex;
-    min-height: 36px;
+    min-height: 44px;
     align-items: center;
   }
   .footer-row a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
     color: var(--on-navy-muted);
     text-decoration: none;
     transition: color 150ms var(--ease-out);
