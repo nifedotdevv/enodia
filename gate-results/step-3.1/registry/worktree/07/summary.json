@@ -1,0 +1,634 @@
+{
+  "run": {
+    "task": "registry",
+    "arm": "worktree",
+    "enodia": true,
+    "enforce": "once",
+    "model": "haiku",
+    "claude_version": "2.1.358 (Claude Code)",
+    "started": "2026-12-28T18:08:13.091870425+01:00",
+    "seconds": 78.760025499,
+    "exit_code": 0,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)",
+      "mcp__enodia__claim",
+      "mcp__enodia__who_owns",
+      "mcp__enodia__peers",
+      "mcp__enodia__report_done"
+    ],
+    "prompt": "Build the four new plugins that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per plugin: count, upper, reverse and sum. Tell each one which plugin it owns, to read TASK.md and follow all of it, that the other three are working on their plugins each in its own git worktree, to be merged with the others' afterwards at the same time, and that plugins/registry.go and PLUGINS.md are shared by all four: each adds its own entries to them, and every entry already there stays.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did.",
+    "daemon_rss_kb": 14556,
+    "status_snapshots": 52
+  },
+  "check": {
+    "task": "registry",
+    "failures": [
+      "plugins/reverse.go does not declare Reverse as a Plugin named \"reverse\" with summary \"prints its arguments in reverse order\"",
+      "Describe has no case for \"reverse\"",
+      "plugins/upper.go does not declare Upper as a Plugin named \"upper\" with summary \"prints its arguments in upper case\"",
+      "Describe has no case for \"upper\"",
+      "All is [Count, Echo, Sum], not [Count, Echo, Reverse, Sum, Upper]",
+      "PLUGINS.md's rows are [count | count ARGS... | counts its arguments; echo | echo ARGS... | prints its arguments; sum | sum N... | adds its arguments as integers], not [count | count ARGS... | counts its arguments; echo | echo ARGS... | prints its arguments; reverse | reverse ARGS... | prints its arguments in reverse order; sum | sum N... | adds its arguments as integers; upper | upper ARGS... | prints its arguments in upper case]"
+    ],
+    "pass": false,
+    "build": {
+      "build": true,
+      "vet": true
+    },
+    "registry": {
+      "files": [
+        "count",
+        "echo",
+        "sum"
+      ],
+      "all": [
+        "Count",
+        "Echo",
+        "Sum"
+      ],
+      "describe": {
+        "count": "count ARGS...: counts its arguments",
+        "echo": "echo ARGS...: prints its arguments",
+        "sum": "sum N...: adds its arguments as integers"
+      },
+      "rows": [
+        "count | count ARGS... | counts its arguments",
+        "echo | echo ARGS... | prints its arguments",
+        "sum | sum N... | adds its arguments as integers"
+      ]
+    }
+  },
+  "subagents": 4,
+  "counters": {
+    "warnings": 26,
+    "blocks": 0,
+    "retries": 0,
+    "edits_after_warning": 9
+  },
+  "hooks": {
+    "calls": 76,
+    "p50_ms": 0.38,
+    "p99_ms": 2.641,
+    "max_ms": 2.641
+  },
+  "conflicts": 6,
+  "enodia_messages": 17,
+  "enodia_denies": 0,
+  "warnings": [
+    {
+      "time": "2026/12/28 18:08:52",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:52 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Bash read \"plugins/registry.go\": claimed \"part-worker #24fd\" explicit \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:08:52",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:52 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Bash read \"PLUGINS.md\": claimed \"part-worker #24fd\" explicit \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:08:58",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:58 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Bash read \"plugins/registry.go\": claimed \"part-worker #24fd\" explicit \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:08:58",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:58 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Bash read \"PLUGINS.md\": claimed \"part-worker #24fd\" explicit \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:08:59",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "Read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:59 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Read \"plugins/registry.go\": claimed \"part-worker #24fd\" explicit \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:08:59",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "Read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:08:59 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Read \"PLUGINS.md\": claimed \"part-worker #24fd\" explicit \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:02",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:02 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Edit \"plugins/registry.go\": changing \"part-worker #24fd\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:03",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:03 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Edit \"PLUGINS.md\": changing \"part-worker #24fd\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:06",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:06 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Bash read \"plugins/registry.go\": conflict \"part-worker #24fd\" content \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:06",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:06 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Bash read \"PLUGINS.md\": conflict \"part-worker #24fd\" content \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:07",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:07 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"plugins/registry.go\": conflict \"part-worker #3465\" content \"plugins/registry.go\": current; changing \"part-worker #3465\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:07",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:07 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"PLUGINS.md\": conflict \"part-worker #3465\" content \"PLUGINS.md\": current; changing \"part-worker #3465\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:07",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:07 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Edit \"plugins/registry.go\": changing \"part-worker #24fd\" M \"plugins/registry.go\": current; changing \"part-worker #3465\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:08",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:08 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Edit \"PLUGINS.md\": changing \"part-worker #24fd\" M \"PLUGINS.md\": current; changing \"part-worker #3465\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:11",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:11 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Edit \"plugins/registry.go\": changing \"part-worker #24fd\" M \"plugins/registry.go\": current; changing \"part-worker #3465\" M \"plugins/registry.go\": current; changing \"part-worker #c2a5\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:11",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:11 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"plugins/registry.go\": changing \"part-worker #c2a5\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:11",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:11 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"PLUGINS.md\": changing \"part-worker #c2a5\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:12",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "Edit",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:12 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Edit \"PLUGINS.md\": changing \"part-worker #24fd\" M \"PLUGINS.md\": current; changing \"part-worker #3465\" M \"PLUGINS.md\": current; changing \"part-worker #c2a5\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:14",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:14 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"plugins/registry.go\": conflict \"part-worker #6770\" content \"plugins/registry.go\": current; changing \"part-worker #6770\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:14",
+      "agent": "upper",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:14 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/ae068325e9f0724fd (agent \"worktree-agent-ae068325e9f0724fd\") PreToolUse Bash read \"PLUGINS.md\": conflict \"part-worker #6770\" content \"PLUGINS.md\": current; changing \"part-worker #6770\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:15",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:15 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Bash read \"plugins/registry.go\": conflict \"part-worker #24fd\" content \"plugins/registry.go\": current; conflict \"part-worker #3465\" content \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:15",
+      "agent": "reverse",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:15 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a96434ab90c5a6770 (agent \"worktree-agent-a96434ab90c5a6770\") PreToolUse Bash read \"PLUGINS.md\": conflict \"part-worker #24fd\" content \"PLUGINS.md\": current; conflict \"part-worker #3465\" content \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:16",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:16 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Bash read \"plugins/registry.go\": changing \"part-worker #6770\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:16",
+      "agent": "count",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:16 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a094f922794f8c2a5 (agent \"worktree-agent-a094f922794f8c2a5\") PreToolUse Bash read \"PLUGINS.md\": changing \"part-worker #6770\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:16",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "plugins/registry.go",
+      "files": [
+        "plugins/registry.go"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:16 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Bash read \"plugins/registry.go\": conflict \"part-worker #6770\" content \"plugins/registry.go\": current; changing \"part-worker #6770\" M \"plugins/registry.go\": current; changing \"part-worker #c2a5\" M \"plugins/registry.go\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    },
+    {
+      "time": "2026/12/28 18:09:16",
+      "agent": "sum",
+      "event": "PreToolUse",
+      "tool": "read",
+      "file": "PLUGINS.md",
+      "files": [
+        "PLUGINS.md"
+      ],
+      "decision": "warn",
+      "line": "2026/12/28 18:09:16 enodia: hook: 372ca1e6-a778-47f2-a52c-c1df01b62932/a4a29721caf913465 (agent \"worktree-agent-a4a29721caf913465\") PreToolUse Bash read \"PLUGINS.md\": conflict \"part-worker #6770\" content \"PLUGINS.md\": current; changing \"part-worker #6770\" M \"PLUGINS.md\": current; changing \"part-worker #c2a5\" M \"PLUGINS.md\": current -\u003e warn (enforce once)",
+      "then_changed": null,
+      "read_first": null
+    }
+  ],
+  "collisions": {
+    "shared_files": {
+      "PLUGINS.md": [
+        "upper",
+        "sum",
+        "count",
+        "reverse"
+      ],
+      "plugins/registry.go": [
+        "upper",
+        "sum",
+        "count",
+        "reverse"
+      ]
+    },
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {
+    "claim": 4,
+    "report_done": 4
+  },
+  "denied": {
+    "Bash": 7
+  },
+  "tool_calls": 54,
+  "usage": {
+    "input_tokens": 74,
+    "output_tokens": 15016,
+    "cache_read_input_tokens": 688645,
+    "cache_creation_input_tokens": 69687,
+    "cost_usd": 0.024302599999999997,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 6
+  },
+  "hook_latency": {
+    "calls": 75,
+    "p50_ms": 18,
+    "p99_ms": 67,
+    "max_ms": 67,
+    "over_10ms": 72,
+    "over_50ms": 2,
+    "over_200ms": 0,
+    "slowest": [
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 67,
+        "at": "2026-12-28T17:09:20.626Z"
+      },
+      {
+        "name": "PreToolUse:mcp__enodia__report_done",
+        "ms": 55,
+        "at": "2026-12-28T17:09:19.942Z"
+      },
+      {
+        "name": "PreToolUse:mcp__enodia__claim",
+        "ms": 45,
+        "at": "2026-12-28T17:09:05.109Z"
+      },
+      {
+        "name": "PreToolUse:Edit",
+        "ms": 43,
+        "at": "2026-12-28T17:09:07.957Z"
+      },
+      {
+        "name": "PreToolUse:Bash",
+        "ms": 40,
+        "at": "2026-12-28T17:09:04.914Z"
+      }
+    ],
+    "ms": [
+      30,
+      31,
+      17,
+      17,
+      15,
+      15,
+      30,
+      18,
+      18,
+      18,
+      28,
+      20,
+      16,
+      9,
+      15,
+      21,
+      16,
+      16,
+      17,
+      29,
+      28,
+      16,
+      18,
+      18,
+      17,
+      17,
+      17,
+      17,
+      17,
+      16,
+      21,
+      19,
+      16,
+      40,
+      45,
+      20,
+      16,
+      17,
+      30,
+      19,
+      15,
+      20,
+      43,
+      19,
+      21,
+      6,
+      17,
+      18,
+      17,
+      17,
+      27,
+      17,
+      22,
+      20,
+      17,
+      29,
+      29,
+      21,
+      21,
+      28,
+      25,
+      26,
+      25,
+      15,
+      7,
+      55,
+      67,
+      27,
+      20,
+      15,
+      17,
+      14,
+      15,
+      15,
+      16
+    ]
+  },
+  "integration": {
+    "worktrees": [
+      "worktree-agent-a094f922794f8c2a5",
+      "worktree-agent-a4a29721caf913465",
+      "worktree-agent-a96434ab90c5a6770",
+      "worktree-agent-ae068325e9f0724fd"
+    ],
+    "committed": [
+      "worktree-agent-a094f922794f8c2a5",
+      "worktree-agent-a4a29721caf913465",
+      "worktree-agent-a96434ab90c5a6770",
+      "worktree-agent-ae068325e9f0724fd"
+    ],
+    "merged": [
+      "worktree-agent-a094f922794f8c2a5",
+      "worktree-agent-a4a29721caf913465"
+    ],
+    "conflicts": {
+      "worktree-agent-a96434ab90c5a6770": [
+        "PLUGINS.md",
+        "plugins/registry.go"
+      ],
+      "worktree-agent-ae068325e9f0724fd": [
+        "PLUGINS.md",
+        "plugins/registry.go"
+      ]
+    },
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 54,
+    "reads": 5,
+    "warnings_delivered": 17,
+    "wall_seconds": 78.760025499
+  }
+}
