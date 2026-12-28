@@ -34,7 +34,7 @@ const links = [
     top: 32px;
     left: 0;
     right: 0;
-    width: min(1200px, calc(100% - 48px));
+    width: min(var(--max), calc(100% - 2 * var(--gutter)));
     margin-inline: auto;
   }
   .nav-wrap {
@@ -167,7 +167,6 @@ const links = [
   @media (max-width: 767px) {
     .site-nav {
       top: 20px;
-      width: calc(100% - 48px);
     }
     .desktop-links {
       display: none;

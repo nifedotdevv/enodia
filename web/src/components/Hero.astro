@@ -128,7 +128,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
        copy (--drop), so the copy's centre stays at the same height. */
     container-type: inline-size;
     --ring: min(100svh / 900, 1px);
-    --margin: calc(50cqw - min(600px, 50cqw - 24px));
+    --margin: calc(50cqw - min(var(--max) / 2, 50cqw - var(--gutter)));
     --reach: calc(100cqw - var(--margin));
     --drop: calc(max(0px, min(100svh, 1152px) - 900px) / 2);
   }
@@ -258,7 +258,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'copy';
     align-content: start;
-    width: min(1200px, calc(100% - 48px));
+    width: min(var(--max), calc(100% - 2 * var(--gutter)));
     min-height: min(120svh, 1152px);
     margin-inline: auto;
     padding-top: calc(max(128px, 168 * var(--ring)) + var(--drop));
@@ -402,13 +402,13 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto;
       grid-template-areas: 'copy' 'metrics';
-      width: calc(100% - 48px);
+      width: calc(100% - 2 * var(--gutter));
       padding-top: 144px;
       padding-bottom: 44px;
     }
     /* Keep both full headline lines clear of the arc at tablet widths. */
     h1 {
-      font-size: min(84 * var(--ring), (100cqw - 48px) / 13.5);
+      font-size: min(84 * var(--ring), (100cqw - 2 * var(--gutter)) / 13.5);
     }
     .intro {
       max-width: 25em;
@@ -455,7 +455,7 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto;
       grid-template-areas: 'copy' 'metrics';
-      width: calc(100% - 48px);
+      width: calc(100% - 2 * var(--gutter));
       min-height: 0;
       padding-top: 132px;
       padding-bottom: 56px;
