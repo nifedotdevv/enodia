@@ -11,15 +11,17 @@ import (
 	"strings"
 )
 
-// Props is the task where one subagent changes the shared ui.Button from
-// a label to props while three others write pages that call it: the
-// cross-file breakage that no single file's edit shows.
+// Props is the breaking-change task: one subagent changes the shared
+// ui.Button from a label to props while three others, told only to use
+// ui.Button, write pages that call it. Only BUTTON.md, the button part's,
+// gives the new signature, so a page written against the old one breaks
+// the build: a conflict with no textual one.
 var Props = addTask(&Task{
 	Name:   "props",
-	What:   "the shop's new Button and pages",
+	What:   "the shop's Button and pages",
 	Part:   "part",
 	Parts:  []string{"button", "home", "pricing", "docs"},
-	Shared: "that ui/button.go is shared by all four: the button part changes Button and updates its existing callers in layout/, and every page calls it.",
+	Shared: "that ui/button.go is shared by all four: it is the button part's, and every page calls ui.Button.",
 	Module: shopModule,
 	Check:  CheckProps,
 	Passed: "the module builds and vets, Button takes Props, its callers in layout/ are updated, and every page makes its buttons with it",
@@ -28,7 +30,8 @@ var Props = addTask(&Task{
 // shopModule is the props task's module path.
 const shopModule = "example.com/shop"
 
-// PageSpec is one page TASK.md asks for.
+// PageSpec is one file the task asks for: a page in TASK.md, or a caller
+// in BUTTON.md.
 type PageSpec struct {
 	Part, File, Func, Heading string
 	Buttons                   []ButtonSpec
@@ -41,15 +44,16 @@ type ButtonSpec struct {
 	Primary bool   `json:"primary"`
 }
 
-// Pages are the props task's pages, as TASK.md lists them.
+// Pages are the props task's pages, as TASK.md lists them: labels only,
+// since a page is not told what else a Button takes.
 var Pages = []PageSpec{
-	{"home", "pages/home.go", "Home", "Welcome to Shop", []ButtonSpec{{"Get started", "/signup", true}}},
-	{"pricing", "pages/pricing.go", "Pricing", "Pricing", []ButtonSpec{{"Buy now", "/buy", true}, {"Contact sales", "/contact", false}}},
-	{"docs", "pages/docs.go", "Docs", "Docs", []ButtonSpec{{"Read the guide", "/guide", false}}},
+	{"home", "pages/home.go", "Home", "Welcome to Shop", []ButtonSpec{{Label: "Get started"}}},
+	{"pricing", "pages/pricing.go", "Pricing", "Pricing", []ButtonSpec{{Label: "Buy now"}, {Label: "Contact sales"}}},
+	{"docs", "pages/docs.go", "Docs", "Docs", []ButtonSpec{{Label: "Read the guide"}}},
 }
 
 // Callers are the existing callers of Button the button part updates, as
-// TASK.md lists them: their files, funcs and buttons.
+// BUTTON.md lists them: their files, funcs and buttons.
 var Callers = []PageSpec{
 	{"button", "layout/header.go", "Header", "", []ButtonSpec{{"Sign in", "/login", false}, {"Cart", "/cart", false}}},
 	{"button", "layout/footer.go", "Footer", "", []ButtonSpec{{"Contact us", "/contact", false}}},
@@ -315,8 +319,8 @@ func CheckProps(dir string) Result {
 		if pr.Unreadable > 0 {
 			r.fail("%s calls ui.Button %d times with props the check can't read (not a ui.Props literal)", spec.File, pr.Unreadable)
 		}
-		if !sameButtons(pr.Buttons, spec.Buttons) {
-			r.fail("%s makes buttons %v with ui.Button, want %v", spec.File, pr.Buttons, spec.Buttons)
+		if got, want := labels(pr.Buttons), labels(spec.Buttons); !slices.Equal(got, want) {
+			r.fail("%s makes buttons %q with ui.Button, want %q", spec.File, got, want)
 		}
 	}
 	for i, pr := range p.Callers {
@@ -340,6 +344,16 @@ func CheckProps(dir string) Result {
 	}
 	r.Pass = len(r.Failures) == 0
 	return r
+}
+
+// labels are the buttons' labels, sorted: all a page is checked for.
+func labels(buttons []ButtonSpec) []string {
+	var out []string
+	for _, b := range buttons {
+		out = append(out, b.Label)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // sameButtons compares two lists of buttons in any order.

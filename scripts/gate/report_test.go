@@ -47,8 +47,9 @@ func TestReport(t *testing.T) {
 			`"overhead":{"tool_calls":40,"reads":4,"wall_seconds":40}}`)
 	}
 	write("props/worktree/01/summary.json", `{"check":{"pass":true},"integration":{"conflicts":{"b":["f"]}},"counters":{}}`)
+	write("props/worktree-without/01/summary.json", `{"check":{"pass":false},"integration":{}}`)
 	cells, err := readBatch(out)
-	if err != nil || len(cells) != 3 || cells[0].Arm != "with" || cells[1].Arm != "without" || cells[2].Arm != "worktree" {
+	if err != nil || len(cells) != 4 || cells[0].Arm != "with" || cells[1].Arm != "without" || cells[2].Arm != "worktree-without" || cells[3].Arm != "worktree" {
 		t.Fatalf("cells %v, %v", cells, err)
 	}
 	var b strings.Builder
@@ -62,6 +63,8 @@ func TestReport(t *testing.T) {
 		"| props | worktree | 100% (1/1) | — | — | — | — |",
 		"- props: with 3/4 vs without 0/4, Fisher's exact p = 0.143",
 		"- props: worktree 1/1 vs without 0/4, Fisher's exact p = 0.200",
+		"| props | worktree-without | 1 | 0 | 0% (0–79%) | — | 0.0 | 0.0 | 0.0 | — | — | — | — |",
+		"- props: worktree 1/1 vs worktree-without 0/1, Fisher's exact p = 1.000",
 	} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, b.String())

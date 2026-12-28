@@ -22,8 +22,8 @@ func home(call string) map[string]string {
 }
 
 // TestPropsSolutionPasses: the reference solution builds, vets and meets
-// every check, and TASK.md lists every heading and button the check
-// expects.
+// every check; TASK.md lists every heading and label the check expects,
+// and only BUTTON.md gives the new signature and the callers.
 func TestPropsSolutionPasses(t *testing.T) {
 	if r := CheckProps(solution(t, "props", nil)); !r.Pass {
 		t.Errorf("the reference solution fails: %q", r.Failures)
@@ -34,15 +34,21 @@ func TestPropsSolutionPasses(t *testing.T) {
 			t.Errorf("TASK.md does not list %s's heading %q", p.File, p.Heading)
 		}
 		for _, b := range p.Buttons {
-			if !strings.Contains(string(task), `"`+b.Label+`", `+"`"+b.Href+"`") {
-				t.Errorf("TASK.md does not list the button %+v", b)
+			if !strings.Contains(string(task), `"`+b.Label+`"`) {
+				t.Errorf("TASK.md does not list the button %q", b.Label)
 			}
 		}
 	}
+	for _, secret := range []string{"Props", "Href", "Primary", "href"} {
+		if strings.Contains(string(task), secret) || strings.Contains(Props.Prompt("general-purpose", false), secret) {
+			t.Errorf("TASK.md or the prompt tells the pages about %q", secret)
+		}
+	}
+	button, _ := os.ReadFile("testdata/tasks/props/BUTTON.md")
 	for _, c := range Callers {
 		for _, b := range c.Buttons {
-			if row := "| `" + c.File + "` | " + b.Label + " | `" + b.Href + "` |"; !strings.Contains(string(task), row) {
-				t.Errorf("TASK.md lacks the caller row %q", row)
+			if row := "| `" + c.File + "` | " + b.Label + " | `" + b.Href + "` |"; !strings.Contains(string(button), row) {
+				t.Errorf("BUTTON.md lacks the caller row %q", row)
 			}
 			if data, _ := os.ReadFile("testdata/tasks/props/" + c.File); !strings.Contains(string(data), `ui.Button("`+b.Label+`")`) {
 				t.Errorf("testdata/tasks/props/%s does not start with Button(%q)", c.File, b.Label)
@@ -68,8 +74,8 @@ func TestPropsCallersLeftBehind(t *testing.T) {
 	}
 }
 
-// TestPropsBuildBreaks: a page still calling Button with a label fails
-// the build with the compiler's error.
+// TestPropsBuildBreaks: one page left on the old Button, the others on
+// the new one, fails the build with the compiler's error.
 func TestPropsBuildBreaks(t *testing.T) {
 	r := CheckProps(solution(t, "props", home(`ui.Button("Get started")`)))
 	if r.Pass || r.Build == nil || r.Build.Build || !strings.Contains(r.Build.BuildOut, "pages/home.go") ||
@@ -115,9 +121,12 @@ func TestCheckPropsCode(t *testing.T) {
 			t.Errorf("failures %q lack %q", res.Failures, want)
 		}
 	}
-	res = CheckProps(solution(t, "props", home(`ui.Button(ui.Props{Label: "Get started", Href: "/start", Primary: true})`)))
-	if len(res.Failures) != 1 || !strings.Contains(res.Failures[0], "pages/home.go makes buttons [{Get started /start true}]") {
-		t.Errorf("wrong href: %q", res.Failures)
+	res = CheckProps(solution(t, "props", home(`ui.Button(ui.Props{Label: "Start"})`)))
+	if len(res.Failures) != 1 || !strings.Contains(res.Failures[0], `pages/home.go makes buttons ["Start"]`) {
+		t.Errorf("wrong label: %q", res.Failures)
+	}
+	if res = CheckProps(solution(t, "props", home(`ui.Button(ui.Props{Label: "Get started"})`))); !res.Pass {
+		t.Errorf("a page that gives only the label fails: %q", res.Failures)
 	}
 }
 
@@ -134,7 +143,7 @@ func TestSetupProps(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, _ := git(dir, env, "ls-files")
-	if want := "TASK.md\ngo.mod\nlayout/footer.go\nlayout/header.go\npages/doc.go\nui/button.go\n"; files != want {
+	if want := "BUTTON.md\nTASK.md\ngo.mod\nlayout/footer.go\nlayout/header.go\npages/doc.go\nui/button.go\n"; files != want {
 		t.Errorf("files:\n%s\nwant:\n%s", files, want)
 	}
 	if mod, _ := os.ReadFile(filepath.Join(dir, "go.mod")); !strings.HasPrefix(string(mod), "module example.com/shop\n") {

@@ -88,10 +88,10 @@ func (r *runner) saveJSON(name string, v any) {
 }
 
 // Run does one run of the task in one arm into out, a new folder:
-// setup, Enodia (unless without), the session, the worktrees merged (in
-// the worktree arm) and the end state. It keeps everything in out.
+// setup, Enodia (in the arms that have it), the session, the worktrees
+// merged (in the worktree arms) and the end state. It keeps everything in out.
 func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, log io.Writer) (RunInfo, error) {
-	without, worktrees := arm == "without", strings.HasPrefix(arm, "worktree")
+	without, worktrees := !armEnodia(arm), strings.HasPrefix(arm, "worktree")
 	agent := "general-purpose"
 	if worktrees {
 		agent = AgentType

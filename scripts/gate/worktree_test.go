@@ -145,6 +145,14 @@ func TestArmEnforce(t *testing.T) {
 	}
 }
 
+func TestArmEnodia(t *testing.T) {
+	for arm, want := range map[string]bool{"with": true, "without": false, "worktree-without": false, "worktree": true, "worktree-strict": true} {
+		if got := armEnodia(arm); got != want {
+			t.Errorf("armEnodia(%q) = %v, want %v", arm, got, want)
+		}
+	}
+}
+
 func TestArmFlag(t *testing.T) {
 	var out, errOut strings.Builder
 	if code := run([]string{"run", "-arm", "sideways", t.TempDir() + "/x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), `unknown arm "sideways"`) {
