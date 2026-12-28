@@ -46,6 +46,7 @@ func TestCheckAllowed(t *testing.T) {
 		{"merge-file -p", []string{"merge-file", "-p", "a", "b", "c"}, nil, true},
 		{"merge-file -p with options", []string{"merge-file", "-p", "--diff3", "--quiet", "--diff-algorithm=histogram", "--marker-size=40", "-L", "--x", "a", "b", "c"}, nil, true},
 		{"check-attr", []string{"check-attr", "-z", "linguist-generated", "--", "-f"}, nil, true},
+		{"check-attr with merge", []string{"check-attr", "-z", "linguist-generated", "merge", "--", "f"}, nil, true},
 		{"config --local --get", []string{"config", "--local", "--get", "merge.default"}, nil, true},
 		{"config driver", []string{"config", "--local", "merge.enodia.driver", "x %O"}, nil, true},
 		{"config merge.default", []string{"config", "--local", "merge.default", "enodia"}, nil, true},

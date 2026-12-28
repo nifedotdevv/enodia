@@ -275,8 +275,10 @@ func checkAllowed(args, env []string) error {
 			return err
 		}
 	case "check-attr":
-		if len(args) != 5 || args[1] != "-z" || args[2] != "linguist-generated" || args[3] != "--" {
-			return fmt.Errorf("%w: only \"check-attr -z linguist-generated -- <path>\" is allowed", ErrNotAllowed)
+		one := len(args) == 5 && args[2] == "linguist-generated" && args[3] == "--"
+		two := len(args) == 6 && args[2] == "linguist-generated" && args[3] == "merge" && args[4] == "--"
+		if len(args) < 2 || args[1] != "-z" || !one && !two {
+			return fmt.Errorf("%w: only \"check-attr -z linguist-generated [merge] -- <path>\" is allowed", ErrNotAllowed)
 		}
 	case "hash-object":
 		if len(args) != 3 || args[1] != "-w" || args[2] != "--stdin" {

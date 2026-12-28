@@ -18,6 +18,12 @@ func TestDecide(t *testing.T) {
 	conflict := func(told bool) item {
 		return item{fact: Fact{Kind: FactConflict, File: "f"}, key: factKey{FactConflict, "a\x00b", "f"}, told: told}
 	}
+	// The driver keeps both sides of it: told, never blocked.
+	additive := func(told bool) item {
+		it := conflict(told)
+		it.fact.Conflict = "additive"
+		return it
+	}
 	changing := func(told bool) item {
 		return item{fact: Fact{Kind: FactChanging, File: "f"}, key: factKey{FactChanging, "b", "f"}, told: told}
 	}
@@ -53,6 +59,10 @@ func TestDecide(t *testing.T) {
 			want{"warn/1", "block/2", "block/2"}},
 		{"edit, the retry, with an untold change", []string{"Edit"}, []item{blocked(conflict(true)), changing(false)},
 			want{"warn/1", "warn/1", "block/2"}},
+		{"edit, untold additive conflict", []string{"Edit", "Write"}, []item{additive(false)}, want{"warn/1", "warn/1", "warn/1"}},
+		{"edit, told additive conflict", []string{"Edit", "Write"}, []item{additive(true)}, want{"/0", "/0", "/0"}},
+		{"edit, additive beside a real conflict", []string{"Edit"}, []item{additive(false), conflict(false)},
+			want{"warn/2", "block/2", "block/2"}},
 		{"edit, other untold facts", []string{"Edit", "Write", "NotebookEdit"}, []item{changing(false), claimed(false)},
 			want{"warn/2", "warn/2", "warn/2"}},
 		{"edit, only told facts", []string{"Edit"}, []item{changing(true), claimed(true)}, want{"/0", "/0", "/0"}},

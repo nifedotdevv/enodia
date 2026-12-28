@@ -225,11 +225,14 @@ func unreadLine(f daemon.Fact, now time.Time) string {
 
 // conflictWith names the other side of a conflict and its type.
 func conflictWith(f daemon.Fact) string {
-	typ := clip(f.Conflict, 24)
-	if f.Agent.Base {
-		return name(f.Agent.Name) + ", which changed it after your branch started (" + typ + " conflict, re-checked just now)"
+	typ := clip(f.Conflict, 24) + " conflict"
+	if f.Conflict == "additive" {
+		typ = "additive: both only added lines, so the merge driver keeps both"
 	}
-	return name(f.Agent.Name) + " (" + typ + " conflict, re-checked just now)"
+	if f.Agent.Base {
+		return name(f.Agent.Name) + ", which changed it after your branch started (" + typ + ", re-checked just now)"
+	}
+	return name(f.Agent.Name) + " (" + typ + ", re-checked just now)"
 }
 
 // factLines is one line per fact, in the daemon's order (conflicts

@@ -298,9 +298,19 @@ func TestClaimsRefMovedElsewhere(t *testing.T) {
 // that take snapshots, run merge checks and write claims, except git's
 // objects and refs/enodia/claims. The repository logs every ref update
 // and has hooks that record any run, so a reflog or a hook would show.
-func TestClaimsWriteNothingElse(t *testing.T) {
+func TestClaimsWriteNothingElse(t *testing.T) { testWritesNothingElse(t, false) }
+
+// The same with the merge driver installed: a check must not run it, or
+// merge-tree would leave its temp files in a worktree.
+func TestClaimsWriteNothingElseWithMergeDriver(t *testing.T) { testWritesNothingElse(t, true) }
+
+func testWritesNothingElse(t *testing.T, driver bool) {
 	gittest.Slow(t)
 	r := daemonRepo(t)
+	if driver {
+		r.Run(r.Dir, "config", "merge.default", "enodia")
+		r.Run(r.Dir, "config", "merge.enodia.driver", "echo ran >> \"$(git rev-parse --git-common-dir)/hook-ran\"")
+	}
 	a, b := r.AddWorktree("agent-a", "feat/a"), r.AddWorktree("agent-b", "feat/b")
 	r.Run(r.Dir, "config", "core.logAllRefUpdates", "always")
 	for _, hook := range []string{"reference-transaction", "post-index-change", "pre-commit", "post-commit", "post-checkout", "pre-push"} {

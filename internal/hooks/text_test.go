@@ -314,3 +314,13 @@ func TestSessionAgentText(t *testing.T) {
 		t.Errorf("roster:\n got  %q\n want %q", got, want)
 	}
 }
+
+// An additive conflict says the driver resolves it.
+func TestWarningTextAdditive(t *testing.T) {
+	got := WarningText([]daemon.Fact{{Kind: daemon.FactConflict, File: "f.go", Conflict: "additive",
+		Agent: daemon.AgentRef{ID: "/w/b", Name: "feat/b"}}}, time.Now())
+	want := "Enodia: your changes to f.go conflict with feat/b (additive: both only added lines, so the merge driver keeps both, re-checked just now)."
+	if got != want {
+		t.Errorf("WarningText = %q, want %q", got, want)
+	}
+}
