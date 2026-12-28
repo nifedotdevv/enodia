@@ -176,3 +176,14 @@ func shown(path string) string {
 	}
 	return path
 }
+
+// Installed returns the binary a merge.enodia.driver line runs, if Command
+// made it.
+func Installed(command string) (exe string, ok bool) {
+	quoted, _, ok := strings.Cut(command, " merge-driver %O ")
+	if !ok || len(quoted) < 2 {
+		return "", false
+	}
+	exe = strings.ReplaceAll(quoted[1:len(quoted)-1], `'\''`, "'")
+	return exe, Command(exe) == command
+}

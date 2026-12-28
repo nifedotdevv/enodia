@@ -42,7 +42,7 @@ func (c *cli) harnessArg(name string, args []string) bool {
 		return false
 	}
 	if args[0] != "claude-code" {
-		fmt.Fprintf(c.stderr, "enodia %s: unknown harness %q (supported: claude-code)\n", name, args[0])
+		fmt.Fprintf(c.stderr, "enodia %s: unknown harness %q (supported: claude-code, merge-driver)\n", name, args[0])
 		return false
 	}
 	return true
@@ -109,6 +109,9 @@ func isSubagentWorktree(path string) bool {
 }
 
 func (c *cli) install(args []string) int {
+	if len(args) > 0 && args[0] == "merge-driver" {
+		return c.installMergeDriver(args[1:])
+	}
 	if !c.harnessArg("install", args) {
 		return 2
 	}
@@ -237,6 +240,9 @@ func (c *cli) installMCP(ctx context.Context, l layout, exe string) bool {
 }
 
 func (c *cli) uninstall(args []string) int {
+	if len(args) == 1 && args[0] == "merge-driver" {
+		return c.uninstallMergeDriver()
+	}
 	if !c.harnessArg("uninstall", args) {
 		return 2
 	}

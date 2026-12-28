@@ -33,6 +33,12 @@ Commands:
   install claude-code    add Enodia's hooks to Claude Code's local settings,
                          for sessions in every worktree of this repository
   uninstall claude-code  remove exactly the hooks install added
+  install merge-driver [pattern...]
+                     opt in: git merge keeps both sides' additions, in files
+                     matching the patterns (default: any with no merge
+                     attribute of its own)
+  uninstall merge-driver
+                     remove exactly what install added
   hook claude-code   run by Claude Code's hooks, with the payload on stdin;
                      always exits 0, within 200 ms
   mcp                Enodia's MCP server on stdin and stdout, started by Claude
