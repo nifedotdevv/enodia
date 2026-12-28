@@ -127,4 +127,5 @@ go test -race ./...   # must pass before every commit
 - [docs/phase-2-plan.md](docs/phase-2-plan.md): Phase 2's steps, acceptance tests and decisions on warnings and blocking.
 - [docs/phase-2-report.md](docs/phase-2-report.md): what Phase 2 built, the gate demo and the step 2.8 batch, its numbers and known limitations; the gate partially met.
 - [docs/phase-3-plan.md](docs/phase-3-plan.md): Phase 3's steps (control arm, additive merges, less noise, hook latency, re-run), acceptance tests and decisions.
+- [docs/phase-3-report.md](docs/phase-3-report.md): Phase 3's results so far, from step 3.1's control batch.
 - [docs/research-review.md](docs/research-review.md): the research behind the design.
