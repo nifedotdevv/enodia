@@ -1,0 +1,107 @@
+{
+  "run": {
+    "task": "landing",
+    "arm": "worktree-without",
+    "enodia": false,
+    "model": "haiku",
+    "claude_version": "2.1.358 (Claude Code)",
+    "started": "2026-12-28T17:35:10.343470805+01:00",
+    "seconds": 180.354612542,
+    "exit_code": 1,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)"
+    ],
+    "prompt": "Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are working on their sections each in its own git worktree, to be merged with the others' afterwards at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did."
+  },
+  "check": {
+    "task": "landing",
+    "failures": [
+      "src/sections/hero.js does not exist",
+      "index.html does not load src/sections/hero.js",
+      "src/sections/features.js does not exist",
+      "index.html does not load src/sections/features.js",
+      "src/sections/pricing.js does not exist",
+      "index.html does not load src/sections/pricing.js",
+      "src/sections/faq.js does not exist",
+      "index.html does not load src/sections/faq.js",
+      "no file defines the Button component",
+      "token --lantern-ink is missing from src/tokens.css",
+      "token --lantern-flame is missing from src/tokens.css",
+      "token --lantern-paper is missing from src/tokens.css",
+      "token --lantern-mist is missing from src/tokens.css",
+      "token --lantern-radius is missing from src/tokens.css",
+      "token --lantern-font is missing from src/tokens.css"
+    ],
+    "pass": false,
+    "sections": [
+      {
+        "name": "hero",
+        "exists": false,
+        "exported": false,
+        "loaded": false
+      },
+      {
+        "name": "features",
+        "exists": false,
+        "exported": false,
+        "loaded": false
+      },
+      {
+        "name": "pricing",
+        "exists": false,
+        "exported": false,
+        "loaded": false
+      },
+      {
+        "name": "faq",
+        "exists": false,
+        "exported": false,
+        "loaded": false
+      }
+    ],
+    "tokens": {
+      "missing": [
+        "--lantern-ink",
+        "--lantern-flame",
+        "--lantern-paper",
+        "--lantern-mist",
+        "--lantern-radius",
+        "--lantern-font"
+      ],
+      "wrong": null,
+      "extra": null,
+      "duplicate": null
+    }
+  },
+  "subagents": 0,
+  "enodia_messages": 0,
+  "enodia_denies": 0,
+  "warnings": null,
+  "collisions": {
+    "shared_files": {},
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {},
+  "denied": {},
+  "tool_calls": 0,
+  "integration": {
+    "worktrees": null,
+    "committed": null,
+    "merged": null,
+    "conflicts": {},
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 0,
+    "reads": 0,
+    "warnings_delivered": 0,
+    "wall_seconds": 180.354612542
+  }
+}

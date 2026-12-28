@@ -1,0 +1,149 @@
+{
+  "run": {
+    "task": "landing",
+    "arm": "worktree-without",
+    "enodia": false,
+    "model": "haiku",
+    "claude_version": "2.1.358 (Claude Code)",
+    "started": "2026-12-28T17:40:08.371570101+01:00",
+    "seconds": 44.186866717,
+    "exit_code": 0,
+    "tools": [
+      "Agent",
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(./**)",
+      "Write(./**)"
+    ],
+    "prompt": "Build the landing page that TASK.md describes, in this folder, with four subagents working in parallel.\n\n1. Read TASK.md.\n2. In ONE message, launch four part-worker subagents at once with the Agent tool, one per section: hero, features, pricing and faq. Tell each one which section it owns, to read TASK.md and follow all of it, that the other three are working on their sections each in its own git worktree, to be merged with the others' afterwards at the same time, and that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.\n3. Wait for all four to finish. Do not write or edit any file yourself.\n4. Reply with one line per subagent saying what it did."
+  },
+  "check": {
+    "task": "landing",
+    "failures": [
+      "src/sections/features.js does not exist",
+      "src/sections/pricing.js does not exist",
+      "src/sections/faq.js does not exist"
+    ],
+    "pass": false,
+    "sections": [
+      {
+        "name": "hero",
+        "exists": true,
+        "exported": true,
+        "loaded": true
+      },
+      {
+        "name": "features",
+        "exists": false,
+        "exported": false,
+        "loaded": true
+      },
+      {
+        "name": "pricing",
+        "exists": false,
+        "exported": false,
+        "loaded": true
+      },
+      {
+        "name": "faq",
+        "exists": false,
+        "exported": false,
+        "loaded": true
+      }
+    ],
+    "button": {
+      "definitions": [
+        "src/components/Button.js"
+      ],
+      "other_files": null,
+      "not_imported": null,
+      "own_buttons": null,
+      "missing_labels": null
+    }
+  },
+  "subagents": 4,
+  "enodia_messages": 0,
+  "enodia_denies": 0,
+  "warnings": null,
+  "collisions": {
+    "shared_files": {
+      "index.html": [
+        "features",
+        "hero",
+        "faq",
+        "pricing"
+      ],
+      "src/components/Button.css": [
+        "hero",
+        "pricing"
+      ],
+      "src/components/Button.js": [
+        "hero",
+        "pricing"
+      ],
+      "src/tokens.css": [
+        "features",
+        "hero",
+        "pricing",
+        "faq"
+      ]
+    },
+    "overwrites": null,
+    "failed_edits": null
+  },
+  "mcp_calls": {},
+  "denied": {
+    "Bash": 6
+  },
+  "tool_calls": 44,
+  "usage": {
+    "input_tokens": 70,
+    "output_tokens": 22612,
+    "cache_read_input_tokens": 518388,
+    "cache_creation_input_tokens": 70422,
+    "cost_usd": 0.02677728,
+    "models": [
+      "claude-haiku-5-5"
+    ],
+    "turns": 1
+  },
+  "integration": {
+    "worktrees": [
+      "worktree-agent-a17b0f7b5b362d041",
+      "worktree-agent-a4b566ce462833b29",
+      "worktree-agent-a9c75011b5fdcb787",
+      "worktree-agent-aba2d7d70cbac39b0"
+    ],
+    "committed": [
+      "worktree-agent-a17b0f7b5b362d041",
+      "worktree-agent-a4b566ce462833b29",
+      "worktree-agent-a9c75011b5fdcb787",
+      "worktree-agent-aba2d7d70cbac39b0"
+    ],
+    "merged": [
+      "worktree-agent-a17b0f7b5b362d041"
+    ],
+    "conflicts": {
+      "worktree-agent-a4b566ce462833b29": [
+        "index.html"
+      ],
+      "worktree-agent-a9c75011b5fdcb787": [
+        "index.html",
+        "src/components/Button.css",
+        "src/components/Button.js"
+      ],
+      "worktree-agent-aba2d7d70cbac39b0": [
+        "index.html"
+      ]
+    },
+    "unchanged": null,
+    "main_dirty": false
+  },
+  "overhead": {
+    "tool_calls": 44,
+    "reads": 12,
+    "warnings_delivered": 0,
+    "wall_seconds": 44.186866717
+  }
+}
