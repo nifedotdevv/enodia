@@ -36,6 +36,8 @@ enodia claim src/api.go       # in an agent's worktree: claim a file for that ag
 enodia claim --release src/api.go
 enodia down                   # stop the daemon
 enodia uninstall claude-code  # remove exactly the hooks install added
+enodia install merge-driver   # opt in: git merge keeps both sides' additions (git 2.44+)
+enodia uninstall merge-driver # remove exactly what that added
 enodia up --foreground        # debug: run attached, print each result; Ctrl-C stops
 ```
 
@@ -46,6 +48,18 @@ Claims say who owns a file. The first agent to change a file owns it until that 
 Subagents count as agents too. A subagent that shares its session's folder is named by its type and the end of its ID (`general-purpose #74a6`), and the edits it makes with Edit, Write and NotebookEdit are its own: a sibling reading or editing one of those files, or creating a file beside the ones it created, is told so. In one folder nothing is ever blocked, since there is nothing to merge. A subagent with its own worktree (`isolation: worktree`) shows its name in place of `worktree-agent-<id>`. Claude Code's nested worktrees under `.claude/worktrees/` and its sandbox's empty read-only placeholder files never count as changes.
 
 Conflicts are found between agents (`feat/a x feat/b`) and, once the base branch has moved on, between an agent and the base (`feat/b vs main`), for example after another agent's work has been merged.
+
+### The merge driver
+
+`enodia install merge-driver` is opt-in. When two sides of a `git merge` only added lines at the same spot of a file, it keeps both, ours first, and prints the file and the number of hunks so you can review them:
+
+```
+enodia: combined both sides' additions in PLUGINS.md (1 hunk); review it
+```
+
+It runs during your own merge, with nothing to check the result, so it leaves everything else as a normal conflict: any change or deletion on either side, a file both sides created, binaries, lockfiles, generated files (`linguist-generated`, or a `Code generated ... DO NOT EDIT` or `@generated` mark; an unmarked generated file is not recognised) and files without a final newline. Keeping both is still not always right: two agents adding the same function under different bodies merge into code that does not build. Order is merge order, so a sorted list may come out unsorted.
+
+With no pattern it applies to every file that has no `merge` attribute of its own (it sets `merge.default`, so your `.gitattributes` wins, and a `merge.default` you already have is not replaced). `enodia install merge-driver '*.md' '*.go'` limits it to those patterns, in `.git/info/attributes`. It writes only your repository's `.git`, never a committed file. If the `enodia` binary goes missing or fails, git's own merge runs instead. While it is installed, the daemon reports such conflicts as `additive`, warns about them and never blocks on them.
 
 There is one daemon per repository; every worktree of the repository reaches it. Its socket lives in `$XDG_RUNTIME_DIR/enodia/` (or a private folder in the system temp folder) and its log in `$XDG_STATE_HOME/enodia/` (or `~/.local/state/enodia/`).
 
@@ -62,6 +76,7 @@ Settings come from git config: `git config enodia.base develop` changes the bran
 | `internal/overlap/` | In-memory index of which agents are changing which files; safe for concurrent use |
 | `internal/claims/` | Who owns which file: the claim rules, and the append-only log in `refs/enodia/claims` |
 | `internal/merge/` | Background test merges via `git merge-tree --write-tree` |
+| `internal/mergedriver/` | The opt-in git merge driver: which conflicts may keep both sides, and building them |
 | `internal/daemon/` | Long-lived process: runs the watcher, keeps the latest state in memory, serves it over a user-only Unix socket (JSON lines) |
 | `internal/hooks/` | Per-harness hook adapters (Claude Code first); fail open |
 | `internal/mcp/` | MCP server (`enodia mcp`): `claim`, `who_owns`, `peers`, `report_done`, answered by the daemon |
