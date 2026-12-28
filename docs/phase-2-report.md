@@ -2,7 +2,7 @@
 
 **Gate:** four Claude Code subagents of one session build a small landing page in one repository. Enodia's warnings reach them and they act on them. At the end every section is there, the page has exactly one shared Button that every section uses, and the brand tokens are exactly as specified.
 
-**Status: the gate's end state is reached in 8 of 10 runs with Enodia, and in 8 of 10 without it.** The plan asked for every run, so the gate is not met in full, and Enodia does not change the pass rate in a shared folder. What it does change:
+**Status: Phase 2 is done as engineering, and its gate is partially met.** The safety benefits are proven: blind overwrites of a sibling's file fell from 15 to 0, and add/add conflicts between worktrees were prevented. A pass-rate benefit is not shown: the gate's end state was reached in 8 of 10 runs with Enodia and in 8 of 10 without it, and the plan asked for every run. [Phase 3](phase-3-plan.md) asks whether Enodia can raise the pass rate. In detail:
 
 - **No sibling's file was written over unread with Enodia.** In 10 landing runs without it, subagents replaced a sibling's file they had never read 15 times; with it, 0 times. The unread-Write block (step 2.8) stopped 6 such Writes before they ran.
 - **No add/add conflict was left between worktrees.** In 20 landing runs with each subagent in its own worktree, Enodia blocked 49 Writes that would have created a file another worktree had already created or claimed. No run ended with an add/add conflict. Before this rule (step 2.8), every worktree run had at least one.

@@ -125,5 +125,6 @@ go test -race ./...   # must pass before every commit
 - [docs/phase-1-plan.md](docs/phase-1-plan.md): Phase 1's steps and acceptance tests, and its gate demo.
 - [docs/phase-1-report.md](docs/phase-1-report.md): what Phase 1 built, its measured numbers and known limitations.
 - [docs/phase-2-plan.md](docs/phase-2-plan.md): Phase 2's steps, acceptance tests and decisions on warnings and blocking.
-- [docs/phase-2-report.md](docs/phase-2-report.md): what Phase 2 built, the gate demo with and without Enodia, its numbers and known limitations.
+- [docs/phase-2-report.md](docs/phase-2-report.md): what Phase 2 built, the gate demo and the step 2.8 batch, its numbers and known limitations; the gate partially met.
+- [docs/phase-3-plan.md](docs/phase-3-plan.md): Phase 3's steps (control arm, additive merges, less noise, hook latency, re-run), acceptance tests and decisions.
 - [docs/research-review.md](docs/research-review.md): the research behind the design.
