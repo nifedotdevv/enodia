@@ -1,10 +1,7 @@
 ---
 import { metrics } from '../data/metrics';
 
-const scenarios = [
-  { name: 'Two worktrees', active: true },
-  { name: 'One agent lands first' },
-];
+const scenarios = ['Two worktrees', 'One agent lands first'];
 ---
 
 <section class="scenarios defer" id="problem" aria-labelledby="scenario-title">
@@ -15,9 +12,7 @@ const scenarios = [
     <div class="scenario-grid">
       <ul class="scenario-list" role="list" aria-label="Enodia scenarios">
         {scenarios.map((scenario) => (
-          <li class:list={{ active: scenario.active }}>
-            <span class="scenario-name">{scenario.name}</span>
-          </li>
+          <li>{scenario}</li>
         ))}
       </ul>
       <div class="scenario-panel" data-reveal>
@@ -71,33 +66,9 @@ const scenarios = [
     gap: 8px;
   }
   .scenario-list li {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 54px;
-    padding: 8px 0 8px 18px;
-    color: var(--ink-faint);
+    color: var(--ink-muted);
     font-size: 14px;
     line-height: 1.35;
-  }
-  .scenario-list li::before {
-    position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: transparent;
-    content: '';
-  }
-  .scenario-list li.active {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .scenario-list li.active::before {
-    background: var(--amber);
   }
   .scenario-panel {
     padding: 12px;
