@@ -306,21 +306,18 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     margin-top: max(28px, 36 * var(--ring));
     padding: 0 max(22px, 28 * var(--ring));
     border: 1px solid #c94320;
-    border-radius: 5px;
+    border-radius: var(--r-control);
     background: #c94320;
     color: #fff;
     font-size: max(14px, 16 * var(--ring));
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    font-weight: 600;
     line-height: 1;
     text-decoration: none;
-    text-transform: uppercase;
-    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
   }
   .primary:hover {
     border-color: #b83d20;
     background: #b83d20;
-    transform: translateY(-1px);
   }
   .primary:focus-visible {
     outline: 2px solid var(--focus);

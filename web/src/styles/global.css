@@ -33,13 +33,11 @@
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
 
-  --r-chip: 4px;
-  --r-code: 8px;
-  --r-card: 16px;
+  /* Three corner sizes, and pills for chips. */
+  --r-control: 6px;
+  --r-card: 12px;
+  --r-panel: 24px;
   --r-pill: 999px;
-  --r-md: 10px;
-  /* Sections are panels inset from the window's edge, on the paper. */
-  --r-panel: clamp(18px, 2.4vw, 24px);
   --inset: clamp(8px, 2.6vw, 40px);
   --rule-soft: rgb(236 234 230 / 0.06);
   --panel-gap: clamp(8px, 1.6vw, 16px);
@@ -161,7 +159,7 @@ kbd {
   padding: 10px 16px;
   background: var(--ink);
   color: var(--paper);
-  border-radius: var(--r-code);
+  border-radius: var(--r-control);
   text-decoration: none;
 }
 
@@ -203,7 +201,7 @@ li code,
 dd code,
 summary code {
   padding: 1px 5px;
-  border-radius: var(--r-chip);
+  border-radius: var(--r-control);
   background: var(--tint);
   font-size: max(12px, 0.9em);
   white-space: nowrap;
@@ -223,7 +221,7 @@ summary code {
   gap: 8px;
   min-height: 48px;
   padding: 0 24px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-control);
   border: 1px solid transparent;
   font-family: var(--sans);
   font-size: 16px;
@@ -327,7 +325,7 @@ section {
   width: max-content;
   max-width: min(400px, calc(100vw - 24px));
   padding: 12px 14px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-card);
   background: var(--navy);
   color: var(--on-navy);
   font-family: var(--mono);

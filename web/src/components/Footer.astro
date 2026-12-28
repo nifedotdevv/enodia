@@ -38,7 +38,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     min-height: 420px;
     padding: 64px 64px 24px;
     overflow: hidden;
-    border-radius: 24px;
+    border-radius: var(--r-panel);
     border: 1px solid var(--rule-navy);
     background: var(--navy);
   }
@@ -75,7 +75,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
   .command :global(.cmd) {
     min-height: 48px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-control);
   }
   .command :global(.copy) {
     color: var(--ink-muted);
@@ -137,7 +137,7 @@ import { INSTALL_CMD, REPO, DOCS, LICENSE_URL } from '../data/site';
     .footer-panel {
       min-height: 0;
       padding: 40px 24px 18px;
-      border-radius: 18px;
+      border-radius: var(--r-panel);
     }
     .footer-arc {
       top: -230px;

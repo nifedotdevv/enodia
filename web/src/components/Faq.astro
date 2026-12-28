@@ -201,14 +201,12 @@ const categories = [
     gap: 8px;
     min-height: 38px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--r-control);
     background: var(--tint);
     color: var(--chip-ink);
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.07em;
     text-decoration: none;
-    text-transform: uppercase;
     transition: background-color 150ms var(--ease-out);
   }
   .ask a:hover {
@@ -236,7 +234,7 @@ const categories = [
     margin-bottom: 6px;
     border: 1px solid transparent;
     border-bottom-color: var(--rule);
-    border-radius: 10px;
+    border-radius: var(--r-card);
     transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
   }
   .panel details[open] {
