@@ -87,30 +87,39 @@ Batches of real sessions cost money. Each batch states its runs, estimate and ca
 
 **Goal:** most failures left are several agents adding lines at one spot of a shared file (`index.html`, `plugins/registry.go`, `PLUGINS.md`). Treat that as what it is, an addition by each, and keep both.
 
-- **Detect:** a conflict is *additive* when, in every conflict hunk, both sides only added lines and removed or changed none of the base's. The classifier is one Go function over three byte slices (base, ours, theirs), with a small line diff of its own, since the standard library has none. The driver runs it on git's temp files, and the daemon runs it on the blobs whose IDs its merge checks already keep.
-- **The driver: `enodia merge-driver %O %A %B %L %P %S %X %Y`.** Checked with git 2.53:
-  - git runs a file's driver whenever both sides changed it, not only when they conflict. So the driver first does git's own text merge with `git merge-file -p` (the same xdiff merge, given `%L` and the labels, writing only to stdout). If that is clean, it writes the result and exits 0.
-  - If it conflicts and the conflict is additive, the driver writes `git merge-file -p --union`'s result and exits 0: both sides' additions, ours first.
-  - Otherwise it writes the normal result with conflict markers and exits 1, so git records the conflict as it would without the driver. On any error of its own it does the same, so a broken driver never turns a conflict into a clean merge.
-  - git's contract is that the driver overwrites `%A`, a temp file git created (`.merge_file_*`, mode 0600, at the top of the work tree, or in the git folder of a bare repository) and removes afterwards. That temp file is the only file Enodia writes, and git then writes the work tree, the index and the commit.
-  - `merge.enodia.recursive = text`, so git's own text merge handles merges between common ancestors, and the driver sees only the real merge.
-- **Install and uninstall:** `enodia install merge-driver [pattern...]` adds `merge.enodia.name` and `merge.enodia.driver` (the running binary's absolute path) to `.git/config` with a new, narrow `gitx` form, `config --local` setting or removing only keys under `merge.enodia.`. It also adds a marked block of `<pattern> merge=enodia` lines to the shared `info/attributes`, edited as text like `info/exclude`. The default pattern is every text file (`* merge=enodia`): files that merge cleanly come out as git's own merge would. It is never added to a committed `.gitattributes`. `enodia uninstall merge-driver` removes exactly those keys and that block. `enodia doctor` reports whether the driver is installed and whether the binary it names exists.
-- **The daemon's merge checks:** once the driver is in `.git/config`, `merge-tree --write-tree` runs it too (checked). Each check points `merge.enodia.driver` at `enodia merge-driver --check` through `GIT_CONFIG_COUNT`, which always leaves the normal conflict, so checks still see and keep every conflicted file's stage lines. The daemon then classifies those files itself.
+- **Combine only what is safe.** In a real repository the driver runs during the user's own `git merge`, with no checker behind it. A file is *additive* only when all of these hold; anything else stays a normal conflict:
+  - The base is not empty. An add/add conflict has no base, so "both only added" would be trivially true, and keeping both gives one file's contents twice over (two `Button` declarations).
+  - Both sides purely added lines: every base line is still there, in order, in each side, anywhere in the file, not only in the conflicting hunk.
+  - The file is not binary, not a lockfile (by name), and not generated (`linguist-generated`, or a `Code generated ... DO NOT EDIT.` line).
+  - Base, ours and theirs each end with a newline, or the file is left alone.
+- **The result** is built from `git merge-file -p --diff3`: each hunk becomes ours then theirs, whole. `--union` is not used, since it also drops lines the two sides share at a hunk's edges. Two sides adding the very same line keep both copies.
+- **The driver: `enodia merge-driver %O %A %B %L %P %S %X %Y`.**
+  - git runs a file's driver whenever both sides changed it, so the driver first does git's own text merge. A clean one is written as it is.
+  - Exit 0: written, clean or combined. Exit 1: a normal conflict, written with markers. It writes `%A` once, at the end, so any other exit leaves `%A` untouched.
+  - **The configured command falls back.** A missing or crashing binary would otherwise leave a conflict holding only our side, with no markers, and `git add` would drop theirs. So the command is a shell line that runs `git merge-file` on the same files unless the driver exited 0 or 1.
+  - **Every combined file is printed** on stderr, with its hunk count, so the user can review it: `enodia: combined both sides' additions in PLUGINS.md (1 hunk); review it`.
+  - `%S %X %Y` need git 2.44, so install refuses older versions.
+  - `merge.enodia.recursive = text`, so the driver sees only the real merge.
+- **Install and uninstall:** `enodia install merge-driver [pattern...]` writes `merge.enodia.*` to `.git/config` through a narrow `gitx` form.
+  - With no pattern it sets `merge.default = enodia`, which applies only to files with no `merge` attribute, so committed `merge=`, `-merge` and `binary` attributes all win (checked with git 2.53). A `merge.default` the user already set is never replaced.
+  - With patterns it adds a marked block of `<pattern> merge=enodia` lines to the shared `info/attributes`, edited as text like `info/exclude`.
+  - It never writes a committed `.gitattributes`. `enodia uninstall merge-driver` removes exactly what install added. `enodia doctor` reports whether the driver is installed, whether its binary exists and whether git is new enough.
+- **The daemon's merge checks:** `merge-tree` runs drivers too, and they write temp files into the folder it runs from. With the driver installed, a check runs from a private temp folder with `GIT_DIR`, reads committed attributes through `GIT_ATTR_SOURCE` (without it they are ignored there), and points `merge.enodia.driver` at `git merge-file` through `GIT_CONFIG_COUNT`. So checks keep every conflicted file's stages, clean files stay clean, and no worktree is written. The daemon classifies the conflicted files itself.
 - **Report:** a new conflict type, `additive`, in status, warnings and `who_owns`, meaning "a merge with the driver keeps both". A confirmed additive conflict is never blocked. It is still told, as a fact, saying whether the driver is installed.
-- **Confirm (gate):** the gate installs the driver in its scratch repository before the session, and its integration step is a plain `git merge --no-commit`, so the task's checker runs on each merge's result before it is committed. If the checker fails after a merge the driver resolved, the merge is aborted (`git merge --abort`, as now for conflicts) and recorded as a conflict that the driver resolved wrongly, so it counts against the step.
+- **Confirm (gate):** the gate installs the driver in its scratch repository before the session, and its integration step is a plain `git merge --no-commit`, so the task's checker runs on each merge's result before it is committed. The landing checker fails a page that declares `Button` twice, which it used to pass. If the checker fails after a merge the driver resolved, the merge is aborted (`git merge --abort`, as now for conflicts) and recorded as a conflict that the driver resolved wrongly, so it counts against the step.
 - **Hotspots:** a file two or more other agents are adding lines to in their worktrees is a hotspot. An agent that reads or edits it is told, as a fact: which agents are adding to it and where (line ranges in the base version), never their lines' text. It also tells the agent to add its entry as lines of their own, in alphabetical order, to spread insertions apart. Example: `Enodia: feat/a and feat/b are adding lines to plugins/registry.go (after base lines 5 and 11). Add your entry as lines of its own, in alphabetical order, so the merge keeps everyone's.` Told once per listener.
 
 **Acceptance tests**
 
-- Unit tests for the classifier, each case its own test: both sides insert at one spot (additive); one side also deletes or changes a base line (not additive); insertions at different spots that still conflict (additive); a file with two hunks, one not additive (not additive); CRLF and no final newline; binary files (never additive).
+- Unit tests for the classifier, each case its own test: both sides insert at one spot (additive); one side also deletes or changes a base line, at that spot or elsewhere (not additive); an empty base (not additive); CRLF; no final newline, binary, lockfile and generated files (never additive).
 - The driver, against temp repositories, each a plain `git merge`:
-  - an additive conflict merges cleanly with both sides' lines;
-  - a non-additive conflict leaves the same conflict markers and index stages as a merge without the driver;
-  - a file both sides changed without a conflict comes out byte for byte as without the driver;
-  - a driver that fails (missing temp file, unreadable input) leaves a conflict, never a clean merge;
+  - an additive conflict merges cleanly with both sides' lines, and prints the file and hunk count;
+  - a non-additive or add/add conflict leaves the same conflict markers and index stages as a merge without the driver;
+  - a file both sides changed without a conflict comes out byte for byte as without the driver, and nothing is printed;
+  - a missing binary and a failing one both leave a normal conflict with markers;
   - a criss-cross merge uses git's text merge for the inner merge.
-- Install and uninstall: install then uninstall gives back `.git/config` and `info/attributes` byte for byte; a second install changes nothing; a committed `.gitattributes` is never written; the new `gitx` config form refuses every key outside `merge.enodia.`.
-- The daemon's merge checks with the driver installed still report the conflict, classified `additive`, and `TestClaimsWriteNothingElse` still passes with the driver installed.
+- Install and uninstall: install then uninstall gives back `.git/config` and `info/attributes` byte for byte; a second install changes nothing; committed `merge=` and `binary` attributes still apply; a committed `.gitattributes` is never written; an existing `merge.default` is kept; the new `gitx` config form refuses every other key.
+- The daemon's merge checks with the driver installed still report the conflict, classified `additive`, write nothing in any worktree, and `TestClaimsWriteNothingElse` still passes.
 - A confirmed additive conflict is never blocked in `once` or `strict`, and a non-additive one still is.
 - `gate`'s integration step: an additive conflict merges with the driver; a result that fails the checker is undone and recorded.
 - A recorded-payload e2e test: the hotspot notice at a Read names the other agents, the line ranges and the alphabetical-order advice, and no line of their files.
@@ -118,11 +127,11 @@ Batches of real sessions cost money. Each batch states its runs, estimate and ca
 
 **Risks**
 
-- **Union is wrong when additions interact.** Two agents adding the same function, or two `case "x":` with the same name, merge textually and fail to build. The checker catches what builds can; for landing, a duplicated section line passes the build and is caught only by the end-state check.
+- **Keeping both is wrong when additions interact.** Two agents adding the same function, or two `case "x":` with the same name, merge textually and fail to build. The checker catches what builds can; for landing, a duplicated section line passes the build and is caught only by the end-state check.
 - **Order is not semantics** (decision 3). A union keeps merge order, so a sorted list stays sorted only by chance. Alphabetical insertion spreads entries only where the base gives them somewhere to go: in registry, `count` goes before `Echo,`, but `reverse`, `sum` and `upper` all still land after it, at one spot.
-- **A driver for every file is a large surface.** A bug in the clean-merge path would change merges that never conflicted. The driver's clean path is git's own `merge-file`, and a test compares it with a merge without the driver; users can also install it for chosen patterns only.
-- **The driver names a binary path.** If the binary moves or is removed, git fails the merge for those files ("cannot run"), and it does not fall back to a normal conflict. `enodia doctor` checks the path, and install from a moved binary replaces it.
-- **A user's own `merge=` attribute** for a file is overridden by `info/attributes`, which git reads last. Install leaves out patterns that the repository's `.gitattributes` already gives a merge driver, and says so.
+- **A driver for every file is a large surface.** A bug in the clean-merge path would change merges that never conflicted. That path is git's own `merge-file`, and a test compares it with a merge without the driver; users can also install it for chosen patterns only.
+- **Unmarked generated files are combined.** Only the attribute, the header and the lockfile names are recognised.
+- **Sorted insertion is not built.** Offline, it takes registry's predicted pass rate from 2/10 to 10/10 (see [phase-3-report.md](phase-3-report.md)), but only if a one-line block counts as sorted, which could reorder imports or registrations in real code. Decided separately.
 - **"Where they are adding" is close to free text.** Line ranges are facts; the lines themselves would put one agent's text into another's context, which the design rules forbid. The notice gives positions only.
 
 ### 3.3 Less noise

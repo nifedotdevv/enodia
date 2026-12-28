@@ -36,3 +36,19 @@ Conflicted branches, tool calls, time and cost are means per run. Intervals are 
 ### Props
 
 The task was redesigned as the plan's decision 4 describes and calibrated with one run each, `without` and `worktree-without`. Both failed the build, so it was not dropped. It was left out of this batch because its answer can leak: the new signature is in `BUTTON.md`, and in the worktree run a page's subagent read that file. Props needs that closed and a new calibration before it is measured.
+
+## Step 3.2: replays before building
+
+The 40 runs' merges were replayed offline with a throwaway driver, one branch at a time as the gate merges them, and each result judged by the gate's checker. These are predictions: agents may behave differently with the driver and hotspot notices live.
+
+| Task, arm | As measured | Combining additions | With sorted insertion |
+| --- | --- | --- | --- |
+| landing, worktree | 3/10 | 8/10 | 8/10 |
+| landing, worktree-without | 0/10 | 0/10 | 0/10 |
+| registry, worktree | 0/10 | 2/10 | 10/10 |
+| registry, worktree-without | 0/10 | 2/10 | 9/10 |
+
+- **Combining** follows step 3.2's rules: a non-empty base and nothing removed by either side. The control rows show what the driver would do to runs made without Enodia; the real control has no driver.
+- **git's own union merge** would predict 9/10 on landing with Enodia. It also combines add/add conflicts: 6 of 7 such landing results that the checker passed did not parse as JavaScript. The checker now fails a `Button` declared twice; no recorded run's result changes.
+- **Sorted insertion:** when both sides add single-line entries to a block that was sorted in the base, put them in sorted order. Registry's blocks start with one entry. Asking for two entries before calling a block sorted leaves registry at 2/10. It is not built.
+
