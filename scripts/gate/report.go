@@ -119,7 +119,7 @@ func passes(c *Cell) int { return countRuns(c.Runs, func(s Summary) bool { retur
 // Report writes a batch's results as Markdown: per task and arm, the
 // pass rate with its Wilson 95% interval and the means of the run
 // metrics; then, per task, Fisher's exact p for each arm's pass rate
-// against without.
+// against without, and each worktree arm's against worktree-without.
 func Report(w io.Writer, cells []*Cell) {
 	fmt.Fprintln(w, "| Task | Arm | Runs | Passed | Pass rate (95% CI) | Build fails | Overwrites | Failed edits | Merge conflicts | Warnings | Blocks | Retries | Edits after warning | Time (s) | Tokens | Cost |")
 	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -140,7 +140,7 @@ func Report(w io.Writer, cells []*Cell) {
 			}))
 		}
 		counter := func(f func(Summary) int64) string {
-			if c.Arm == "without" {
+			if !armEnodia(c.Arm) {
 				return "—"
 			}
 			return fmt.Sprintf("%.1f", mean(c.Runs, func(s Summary) float64 {
@@ -193,22 +193,31 @@ func Report(w io.Writer, cells []*Cell) {
 			fmt.Fprintf(w, "| %s | %d | %.0f ms | %.0f ms | %.0f ms | %d | %d | %d |\n", a, p.Calls, p.P50, p.P99, p.Max, p.Over10, p.Over50, p.Over200)
 		}
 	}
+	against(w, cells, "without", func(arm string) bool { return arm != "without" })
+	against(w, cells, "worktree-without", func(arm string) bool {
+		return strings.HasPrefix(arm, "worktree") && arm != "worktree-without"
+	})
+}
+
+// against writes Fisher's exact p for the pass rate of each arm that
+// compare holds for against the same task's control arm.
+func against(w io.Writer, cells []*Cell, control string, compare func(arm string) bool) {
 	var tests []string
 	for _, base := range cells {
-		if base.Arm != "without" {
+		if base.Arm != control {
 			continue
 		}
 		for _, c := range cells {
-			if c.Task != base.Task || c.Arm == "without" {
+			if c.Task != base.Task || !compare(c.Arm) {
 				continue
 			}
 			a, b := passes(c), len(c.Runs)-passes(c)
 			x, y := passes(base), len(base.Runs)-passes(base)
-			tests = append(tests, fmt.Sprintf("- %s: %s %d/%d vs without %d/%d, Fisher's exact p = %.3f", c.Task, c.Arm, a, a+b, x, x+y, fisher(a, b, x, y)))
+			tests = append(tests, fmt.Sprintf("- %s: %s %d/%d vs %s %d/%d, Fisher's exact p = %.3f", c.Task, c.Arm, a, a+b, control, x, x+y, fisher(a, b, x, y)))
 		}
 	}
 	if len(tests) > 0 {
-		fmt.Fprintf(w, "\nPass rates against without (two-sided):\n\n%s\n", strings.Join(tests, "\n"))
+		fmt.Fprintf(w, "\nPass rates against %s (two-sided):\n\n%s\n", control, strings.Join(tests, "\n"))
 	}
 }
 
@@ -262,7 +271,7 @@ func overheadTable(w io.Writer, cells []*Cell) {
 			continue
 		}
 		warnings := fmt.Sprintf("%.1f", m.warnings)
-		if c.Arm == "without" {
+		if !armEnodia(c.Arm) {
 			warnings = "—"
 		}
 		fmt.Fprintf(w, "| %s | %s | %s | %.1f%s | %.1f | %s | %.0f%s |\n", c.Task, c.Arm, rate,
