@@ -54,15 +54,25 @@ type Integration struct {
 	Unchanged []string            `json:"unchanged"`  // nothing to merge
 	MainDirty bool                `json:"main_dirty"` // the main checkout had changes of its own, committed first
 	Error     string              `json:"error,omitempty"`
+	// With the merge driver installed: what it combined in each branch's
+	// merge, and why a combined result was undone. A rejected branch is
+	// listed in Conflicts too.
+	Combined map[string][]string `json:"combined,omitempty"`
+	Rejected map[string][]string `json:"rejected,omitempty"`
 }
+
+// combinedPrefix starts the merge driver's line for each file it combined.
+const combinedPrefix = "enodia: combined both sides' additions in "
 
 // worktreePrefix is where Claude Code puts subagents' worktrees.
 const worktreePrefix = ".claude/worktrees/"
 
 // integrate commits each subagent worktree's work and merges it into the
 // branch checked out in repo, recording conflicts and aborting those
-// merges. Only the gate's scratch repository is ever touched.
-func integrate(repo string, env []string) Integration {
+// merges. A merge the merge driver combined anything in is checked with
+// merged before it is committed, and undone if that finds problems. Only
+// the gate's scratch repository is ever touched.
+func integrate(repo string, env []string, merged func(dir string) []string) Integration {
 	in := Integration{Conflicts: map[string][]string{}}
 	list, err := git(repo, env, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -128,12 +138,40 @@ func integrate(repo string, env []string) Integration {
 			in.Unchanged = append(in.Unchanged, w)
 			continue
 		}
-		if _, err := git(repo, env, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge "+w, w); err == nil {
-			in.Merged = append(in.Merged, w)
-			continue
+		output, mergeErr := gitAll(repo, env, "merge", "--no-ff", "--no-commit", "--no-verify", w)
+		var combined []string
+		for _, line := range strings.Split(output, "\n") {
+			if rest, ok := strings.CutPrefix(line, combinedPrefix); ok {
+				combined = append(combined, strings.TrimSuffix(rest, "; review it"))
+			}
 		}
-		files, _ := git(repo, env, "diff", "--name-only", "--diff-filter=U")
-		in.Conflicts[w] = strings.Fields(files)
+		if mergeErr == nil {
+			var problems []string
+			if len(combined) > 0 {
+				if in.Combined == nil {
+					in.Combined = map[string][]string{}
+				}
+				in.Combined[w] = combined
+				problems = merged(repo)
+			}
+			if len(problems) == 0 {
+				if _, err := git(repo, env, "commit", "-q", "--no-verify", "-m", "Merge "+w); err != nil {
+					in.Error = err.Error()
+					return in
+				}
+				in.Merged = append(in.Merged, w)
+				continue
+			}
+			if in.Rejected == nil {
+				in.Rejected = map[string][]string{}
+			}
+			in.Rejected[w] = problems
+			files, _ := git(repo, env, "diff", "--cached", "--name-only")
+			in.Conflicts[w] = strings.Fields(files)
+		} else {
+			files, _ := git(repo, env, "diff", "--name-only", "--diff-filter=U")
+			in.Conflicts[w] = strings.Fields(files)
+		}
 		if _, err := git(repo, env, "merge", "--abort"); err != nil {
 			in.Error = fmt.Sprintf("merge --abort after %s: %v", w, err)
 			return in
