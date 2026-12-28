@@ -44,7 +44,7 @@ func TestCheckAllowed(t *testing.T) {
 		{"update-ref sha256", []string{"update-ref", "refs/enodia/claims", strings.Repeat("ab", 32), strings.Repeat("0", 64)}, nil, true},
 
 		{"merge-file -p", []string{"merge-file", "-p", "a", "b", "c"}, nil, true},
-		{"merge-file -p with options", []string{"merge-file", "-p", "--diff3", "--quiet", "--marker-size=40", "-L", "--x", "a", "b", "c"}, nil, true},
+		{"merge-file -p with options", []string{"merge-file", "-p", "--diff3", "--quiet", "--diff-algorithm=histogram", "--marker-size=40", "-L", "--x", "a", "b", "c"}, nil, true},
 		{"check-attr", []string{"check-attr", "-z", "linguist-generated", "--", "-f"}, nil, true},
 		{"config --local --get", []string{"config", "--local", "--get", "merge.default"}, nil, true},
 		{"config driver", []string{"config", "--local", "merge.enodia.driver", "x %O"}, nil, true},
@@ -54,6 +54,7 @@ func TestCheckAllowed(t *testing.T) {
 
 		{"merge-file in place", []string{"merge-file", "a", "b", "c"}, nil, false},
 		{"merge-file -p later", []string{"merge-file", "-q", "-p", "a", "b", "c"}, nil, false},
+		{"merge-file other algorithm", []string{"merge-file", "-p", "--diff-algorithm=myers", "a", "b", "c"}, nil, false},
 		{"merge-file other option", []string{"merge-file", "-p", "--object-id", "a", "b", "c"}, nil, false},
 		{"merge-file option as file", []string{"merge-file", "-p", "a", "b", "--ours"}, nil, false},
 		{"check-attr another", []string{"check-attr", "-z", "merge", "--", "f"}, nil, false},

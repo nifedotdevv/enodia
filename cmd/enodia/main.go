@@ -3,11 +3,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 
 	"github.com/nifedotdevv/enodia/internal/gitx"
+	"github.com/nifedotdevv/enodia/internal/mergedriver"
 )
 
 const version = "0.0.1-dev"
@@ -35,6 +37,8 @@ Commands:
                      always exits 0, within 200 ms
   mcp                Enodia's MCP server on stdin and stdout, started by Claude
                      Code: tools claim, who_owns, peers and report_done
+  merge-driver ...   run by git merge once installed: keeps both sides of a
+                     conflict where each only added lines, and names the file
   doctor             check git, Claude Code, the installed hooks and the daemon
   version            print the version
   help               show this help
@@ -80,6 +84,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "doctor":
 		return c.doctor(args[1:])
+	case "merge-driver":
+		return mergedriver.Run(context.Background(), c.git, c.dir, args[1:], stderr)
 	case "up":
 		return c.up(args[1:])
 	case "down":

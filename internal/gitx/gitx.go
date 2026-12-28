@@ -366,7 +366,7 @@ func checkConfig(args []string) error {
 
 // checkMergeFile allows merge-file only with -p, which writes the merge to
 // stdout and leaves the three files alone: `merge-file -p [--diff3]
-// [--quiet] [--marker-size=N] [-L <label>]... <ours> <base> <theirs>`.
+// [--quiet] [--diff-algorithm=histogram] [--marker-size=N] [-L <label>]... <ours> <base> <theirs>`.
 func checkMergeFile(args []string) error {
 	if len(args) < 4 || args[0] != "-p" {
 		return fmt.Errorf("%w: merge-file needs -p", ErrNotAllowed)
@@ -374,7 +374,7 @@ func checkMergeFile(args []string) error {
 	opts, files := args[1:len(args)-3], args[len(args)-3:]
 	for i := 0; i < len(opts); i++ {
 		switch a := opts[i]; {
-		case a == "--diff3", a == "--quiet", strings.HasPrefix(a, "--marker-size="):
+		case a == "--diff3", a == "--quiet", a == "--diff-algorithm=histogram", strings.HasPrefix(a, "--marker-size="):
 		case a == "-L" && i+1 < len(opts):
 			i++
 		default:

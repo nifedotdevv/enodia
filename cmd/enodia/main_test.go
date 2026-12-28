@@ -55,6 +55,7 @@ func TestRunExitCodes(t *testing.T) {
 		{[]string{"down", "extra"}, 2},
 		{[]string{"status", "--bogus"}, 2},
 		{[]string{"status", "extra"}, 2},
+		{[]string{"merge-driver"}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
