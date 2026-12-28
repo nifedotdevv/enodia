@@ -22,6 +22,7 @@ var Registry = addTask(&Task{
 	Shared: "that plugins/registry.go and PLUGINS.md are shared by all four: each adds its own entries to them, and every entry already there stays.",
 	Module: "example.com/tools",
 	Check:  CheckRegistry,
+	Merged: mergedBuild,
 	Passed: "the module builds and vets, and All, Describe and PLUGINS.md list all five plugins in order",
 })
 

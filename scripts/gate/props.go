@@ -24,6 +24,7 @@ var Props = addTask(&Task{
 	Shared: "that ui/button.go is shared by all four: it is the button part's, and every page calls ui.Button.",
 	Module: shopModule,
 	Check:  CheckProps,
+	Merged: mergedBuild,
 	Passed: "the module builds and vets, Button takes Props, its callers in layout/ are updated, and every page makes its buttons with it",
 })
 

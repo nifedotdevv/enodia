@@ -1300,3 +1300,43 @@ func TestAddAddWrite(t *testing.T) {
 		t.Errorf("the daemon log has no add_add block line:\n%s", h.log())
 	}
 }
+
+// The merge driver end to end: installed by the real binary, run by a plain
+// `git merge`, reported by the daemon, and gone again after uninstall.
+func TestMergeDriver(t *testing.T) {
+	h := newHarness(t)
+	for dir, line := range map[string]string{h.a: "// a\n", h.b: "// b\n"} {
+		h.r.Write(dir, file, calc(nil)+line)
+	}
+	out, errOut, code := h.enodia("install", "merge-driver")
+	if code != 0 {
+		t.Fatalf("install merge-driver: exit %d\n%s%s", code, out, errOut)
+	}
+	h.up()
+	st, _, _ := h.poll("the additive conflict", time.Now(), func(st daemon.Status) bool { return len(st.Conflicts) == 1 })
+	if got := st.Conflicts[0].Type; got != "additive" {
+		t.Errorf("conflict type %q, want additive", got)
+	}
+	h.down()
+
+	h.r.Commit(h.a, "a")
+	h.r.Commit(h.b, "b")
+	h.r.Run(h.r.Dir, "merge", "-q", "--no-edit", "feat/a")
+	cmd := exec.Command("git", "-C", h.r.Dir, "merge", "--no-edit", "feat/b")
+	cmd.Env = h.env
+	merged, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(merged), "enodia: combined both sides' additions in "+file+" (1 hunk); review it") {
+		t.Fatalf("git merge: %v\n%s", err, merged)
+	}
+	if data, err := os.ReadFile(filepath.Join(h.r.Dir, file)); err != nil || string(data) != calc(nil)+"// a\n// b\n" {
+		t.Errorf("merged %s = %q, %v", file, data, err)
+	}
+
+	out, errOut, code = h.enodia("uninstall", "merge-driver")
+	if code != 0 {
+		t.Fatalf("uninstall merge-driver: exit %d\n%s%s", code, out, errOut)
+	}
+	if got := h.r.Run(h.r.Dir, "config", "--local", "--list"); strings.Contains(got, "merge.") {
+		t.Errorf("left in the config:\n%s", got)
+	}
+}

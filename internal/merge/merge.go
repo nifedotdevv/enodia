@@ -64,6 +64,9 @@ const (
 	ConflictFileType        ConflictType = "file-type"        // different kinds of entry, such as file and symlink
 	ConflictSubmodule       ConflictType = "submodule"        // a submodule could not be merged
 	ConflictOther           ConflictType = "other"            // any other conflict git reports
+	// ConflictAdditive: both sides only added lines, and the merge driver,
+	// which is installed and applies to the file, keeps both.
+	ConflictAdditive ConflictType = "additive"
 )
 
 // Entry is one side's version of a conflicted file: its mode and blob ID,
@@ -214,7 +217,16 @@ func SnapshotCommit(ctx context.Context, g *gitx.Git, s Side) (string, error) {
 // conflicts and for some errors (such as an unknown commit), so exit 1
 // counts as conflicts only when stdout starts with the merged tree's ID.
 func MergeCommits(ctx context.Context, g *gitx.Git, dir, a, b string) ([]FileConflict, error) {
-	out, err := g.RunWith(ctx, dir, gitx.Opts{Timeout: Timeout},
+	d, err := findDriver(ctx, g, dir)
+	if err != nil {
+		return nil, err
+	}
+	run, env, done, err := d.checkFrom(ctx, g, dir, a)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	out, err := g.RunWith(ctx, run, gitx.Opts{Env: env, Timeout: Timeout},
 		"merge-tree", "--write-tree", "-z", a, b)
 	if err != nil {
 		var gerr *gitx.Error
@@ -228,7 +240,7 @@ func MergeCommits(ctx context.Context, g *gitx.Git, dir, a, b string) ([]FileCon
 		if len(files) == 0 {
 			return nil, fmt.Errorf("merge-tree exited 1 but listed no conflicted files: %w", err)
 		}
-		return files, nil
+		return files, d.classify(ctx, g, dir, env, files)
 	}
 	files, err := parseMergeTree(out)
 	if err != nil {

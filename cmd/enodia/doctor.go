@@ -111,6 +111,7 @@ func (c *cli) doctor(args []string) int {
 	}
 	c.checkMCP(ctx, r, l, running)
 	checkConfigLock(r, l.repo.CommonDir)
+	c.checkMergeDriver(ctx, r, l.repo.CommonDir)
 	return exitOf(r)
 }
 

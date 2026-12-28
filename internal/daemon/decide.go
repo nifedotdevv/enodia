@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nifedotdevv/enodia/internal/merge"
 	"github.com/nifedotdevv/enodia/internal/watcher"
 )
 
@@ -248,6 +249,12 @@ func blocks(kind string) bool {
 	return kind == FactConflict || kind == FactUnread || kind == FactAddAdd
 }
 
+// blocksFact reports whether f can block an edit: a fact of a blocking kind,
+// other than an additive conflict, which a merge with the driver resolves.
+func blocksFact(f Fact) bool {
+	return blocks(f.Kind) && f.Conflict != string(merge.ConflictAdditive)
+}
+
 // decide applies the decision table to one PreToolUse call on a file,
 // given the facts about the file that survived the re-check (only
 // confirmed conflicts among them). It returns what to do and the facts to
@@ -277,8 +284,8 @@ func decide(tool, enforce string, items []item) (string, []item) {
 		switch {
 		case !it.told:
 			untold = append(untold, it)
-			conflict = conflict || blocks(it.fact.Kind)
-		case blocks(it.fact.Kind):
+			conflict = conflict || blocksFact(it.fact)
+		case blocksFact(it.fact):
 			toldConflicts = append(toldConflicts, it)
 			if !it.blockedOn {
 				toldUnblocked = append(toldUnblocked, it)

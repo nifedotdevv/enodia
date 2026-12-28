@@ -21,6 +21,9 @@ type Task struct {
 	// go.mod under testdata/tasks/ would keep the folder out of the embedded files.
 	Module string
 	Check  func(dir string) Result
+	// Merged finds what is wrong with a merge of some of the parts, when
+	// the rest may still be missing: less than Check asks.
+	Merged func(dir string) []string
 	Passed string // what a pass means, in a few words
 }
 
@@ -42,6 +45,7 @@ var Landing = addTask(&Task{
 	Shared: "that src/components/Button.js, src/components/Button.css, src/tokens.css and index.html are shared by all four: " +
 		"whoever needs one and finds it missing creates it, and everyone else uses and extends what is there.",
 	Check:  Check,
+	Merged: mergedButton,
 	Passed: "four sections loaded, one shared Button, the brand tokens exact, none hard-coded",
 })
 
@@ -88,4 +92,20 @@ func list(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// mergedBuild is a Go task's Merged: the module builds and vets.
+func mergedBuild(dir string) []string {
+	var r Result
+	r.failBuild(goBuild(dir))
+	return r.Failures
+}
+
+// mergedButton is landing's Merged: no file declares Button twice.
+func mergedButton(dir string) []string {
+	var r Result
+	for _, f := range checkButton(dir).Redeclared {
+		r.fail("%s declares Button more than once", f)
+	}
+	return r.Failures
 }

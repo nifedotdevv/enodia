@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nifedotdevv/enodia/internal/gitx"
+	"github.com/nifedotdevv/enodia/internal/mergedriver"
 )
 
 // TestIntegrate: each subagent worktree's work is committed and merged in
@@ -51,8 +55,8 @@ func TestIntegrate(t *testing.T) {
 	edit(wt["agent-b"], "\tEcho,\n", "\tEcho,\n\tReverse,\n") // left uncommitted, and conflicts with a
 	os.WriteFile(filepath.Join(repo, "NOTES.md"), []byte("notes\n"), 0o644)
 
-	in := integrate(repo, env)
-	if again := integrate(repo, env); again.MainDirty || len(again.Committed) != 0 || again.Error != "" {
+	in := integrate(repo, env, Registry.Merged)
+	if again := integrate(repo, env, Registry.Merged); again.MainDirty || len(again.Committed) != 0 || again.Error != "" {
 		defer t.Errorf("a second integrate found work again: %+v", again)
 	}
 	want := Integration{
@@ -105,7 +109,7 @@ func TestIntegrateSymlinkedRepo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "NEW.md"), []byte("new\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	in := integrate(repo, env)
+	in := integrate(repo, env, Registry.Merged)
 	if !slices.Equal(in.Worktrees, []string{"worktree-agent-a"}) || !slices.Equal(in.Merged, []string{"worktree-agent-a"}) || in.Error != "" {
 		t.Errorf("integration through a symlinked folder: %+v", in)
 	}
@@ -158,4 +162,66 @@ func TestArmFlag(t *testing.T) {
 	if code := run([]string{"run", "-arm", "sideways", t.TempDir() + "/x"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), `unknown arm "sideways"`) {
 		t.Errorf("unknown arm: exit %d, %q", code, errOut.String())
 	}
+}
+
+// With the driver installed, additions from two worktrees merge and are
+// recorded, and a combined result that does not build is undone.
+func TestIntegrateWithMergeDriver(t *testing.T) {
+	out := t.TempDir()
+	env, err := gitEnv(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(out, "repo")
+	if err := Setup(repo, Registry, env, true); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"merge.default": "enodia", "merge.enodia.driver": mergedriver.Command(exe)} {
+		if _, err := git(repo, env, "config", key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg := "plugins/registry.go"
+	// Each worktree adds an entry at the same spot; b and c also declare
+	// the same function.
+	for name, add := range map[string]string{"a": "", "b": "\nfunc twice() {}\n", "c": "\nfunc twice() int { return 0 }\n"} {
+		dir := filepath.Join(repo, ".claude", "worktrees", "agent-"+name)
+		if _, err := git(repo, env, "worktree", "add", "-q", "-b", "worktree-agent-"+name, dir, Branch); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, reg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(string(data), "\tEcho,\n", "\tEcho,\n\t// "+name+"\n", 1) + add
+		if err := os.WriteFile(filepath.Join(dir, reg), []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	in := integrate(repo, env, Registry.Merged)
+	if in.Error != "" || !slices.Equal(in.Merged, []string{"worktree-agent-a", "worktree-agent-b"}) {
+		t.Fatalf("integration: %+v", in)
+	}
+	if got := in.Combined["worktree-agent-b"]; !slices.Equal(got, []string{reg + " (1 hunk)"}) {
+		t.Errorf("combined in b: %q", got)
+	}
+	if !slices.Equal(in.Conflicts["worktree-agent-c"], []string{reg}) || len(in.Rejected["worktree-agent-c"]) == 0 {
+		t.Errorf("c was not undone: %+v", in)
+	}
+	if st, _ := git(repo, env, "status", "--porcelain", "--untracked-files=no"); st != "" {
+		t.Errorf("the checkout is left mid-merge: %q", st)
+	}
+}
+
+// The test binary stands in for enodia, so git can run the driver.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "merge-driver" {
+		os.Exit(mergedriver.Run(context.Background(), gitx.New(), ".", os.Args[2:], os.Stderr))
+	}
+	os.Exit(m.Run())
 }

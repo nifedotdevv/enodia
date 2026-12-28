@@ -5,8 +5,9 @@
 // add and read-tree run only against a temporary index named by
 // GIT_INDEX_FILE, never the repository's real index; commit-tree runs only
 // with --no-gpg-sign, so it never asks for a signing key. Beyond that temp
-// index, the only writes are git objects and refs under refs/enodia/,
-// which update-ref moves only from the value the caller expects. Each call
+// index, the only writes are git objects, refs under refs/enodia/, which
+// update-ref moves only from the value the caller expects, and the merge
+// driver's keys in the repository's config, which only install writes. Each call
 // has a timeout, never prompts, runs none of the repository's hooks, and
 // runs with an environment cleaned of variables that would point git at
 // another repository.
@@ -20,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -57,7 +59,9 @@ var allowed = map[string]bool{
 	"cat-file":     false,
 	"check-ignore": false,
 	"commit-tree":  false, // only with --no-gpg-sign; checked below
-	"config":       false, // only "config --get <key>"; checked below
+	"config":       false, // reading a key, or the merge driver's keys; checked below
+	"merge-file":   false, // only "merge-file -p": writes to stdout; checked below
+	"check-attr":   false, // one attribute of one path; checked below
 	"hash-object":  false, // only "hash-object -w --stdin"; checked below
 	"mktree":       false, // the tree comes on stdin; checked below
 	"update-ref":   false, // only "update-ref refs/enodia/<name> <new> <old>"; checked below
@@ -266,6 +270,16 @@ func checkAllowed(args, env []string) error {
 		if err := checkConfig(args[1:]); err != nil {
 			return err
 		}
+	case "merge-file":
+		if err := checkMergeFile(args[1:]); err != nil {
+			return err
+		}
+	case "check-attr":
+		one := len(args) == 5 && args[2] == "linguist-generated" && args[3] == "--"
+		two := len(args) == 6 && args[2] == "linguist-generated" && args[3] == "merge" && args[4] == "--"
+		if len(args) < 2 || args[1] != "-z" || !one && !two {
+			return fmt.Errorf("%w: only \"check-attr -z linguist-generated [merge] -- <path>\" is allowed", ErrNotAllowed)
+		}
 	case "hash-object":
 		if len(args) != 3 || args[1] != "-w" || args[2] != "--stdin" {
 			return fmt.Errorf("%w: only \"hash-object -w --stdin\" is allowed", ErrNotAllowed)
@@ -306,17 +320,40 @@ func checkAllowed(args, env []string) error {
 	return nil
 }
 
-// checkConfig allows config only to read one key:
-// `config [--type=bool|--type=int] [-z] --get <key>`. Every other form,
-// including any that writes or names another config file, is refused.
+// MergeKeys are the only keys gitx writes to the repository's config, for
+// the merge driver.
+var MergeKeys = []string{"merge.enodia.name", "merge.enodia.driver", "merge.enodia.recursive", "merge.default"}
+
+// DefaultDriver is the only value merge.default is set to or unset from.
+const DefaultDriver = "enodia"
+
+// checkConfig allows config to read one key,
+// `config [--local] [--type=bool|--type=int] [-z] --get <key>`, and to write
+// the merge driver's keys in the repository's own config,
+// `config --local <key> <value>` and `config --local --unset <key>`, where
+// merge.default takes only DefaultDriver. Every other form, including any
+// that names another config file, is refused.
 func checkConfig(args []string) error {
+	if len(args) == 3 && args[0] == "--local" && args[1] != "--get" {
+		if args[1] == "--unset" {
+			if args[2] != "merge.default" && slices.Contains(MergeKeys, args[2]) {
+				return nil
+			}
+		} else if slices.Contains(MergeKeys, args[1]) && !strings.HasPrefix(args[2], "-") &&
+			(args[1] != "merge.default" || args[2] == DefaultDriver) {
+			return nil
+		}
+	}
+	if len(args) == 4 && args[0] == "--local" && args[1] == "--unset" && args[2] == "merge.default" && args[3] == "^"+DefaultDriver+"$" {
+		return nil
+	}
 	get := false
 	var keys []string
 	for _, a := range args {
 		switch {
 		case a == "--get":
 			get = true
-		case a == "--type=bool", a == "--type=int", a == "-z", a == "--null":
+		case a == "--local", a == "--type=bool", a == "--type=int", a == "-z", a == "--null":
 		case strings.HasPrefix(a, "-"):
 			return fmt.Errorf("%w: config option %q", ErrNotAllowed, a)
 		default:
@@ -324,7 +361,32 @@ func checkConfig(args []string) error {
 		}
 	}
 	if !get || len(keys) != 1 {
-		return fmt.Errorf("%w: only \"config --get <key>\" is allowed", ErrNotAllowed)
+		return fmt.Errorf("%w: config only reads a key or writes the merge driver's", ErrNotAllowed)
+	}
+	return nil
+}
+
+// checkMergeFile allows merge-file only with -p, which writes the merge to
+// stdout and leaves the three files alone: `merge-file -p [--diff3]
+// [--quiet] [--diff-algorithm=histogram] [--marker-size=N] [-L <label>]... <ours> <base> <theirs>`.
+func checkMergeFile(args []string) error {
+	if len(args) < 4 || args[0] != "-p" {
+		return fmt.Errorf("%w: merge-file needs -p", ErrNotAllowed)
+	}
+	opts, files := args[1:len(args)-3], args[len(args)-3:]
+	for i := 0; i < len(opts); i++ {
+		switch a := opts[i]; {
+		case a == "--diff3", a == "--quiet", a == "--diff-algorithm=histogram", strings.HasPrefix(a, "--marker-size="):
+		case a == "-L" && i+1 < len(opts):
+			i++
+		default:
+			return fmt.Errorf("%w: merge-file option %q", ErrNotAllowed, a)
+		}
+	}
+	for _, f := range files {
+		if strings.HasPrefix(f, "-") {
+			return fmt.Errorf("%w: merge-file file %q", ErrNotAllowed, f)
+		}
 	}
 	return nil
 }

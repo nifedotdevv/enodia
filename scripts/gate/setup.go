@@ -104,3 +104,11 @@ func git(dir string, env []string, args ...string) (string, error) {
 	}
 	return out.String(), nil
 }
+
+// gitAll is git, returning everything it printed, stderr included.
+func gitAll(dir string, env []string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}

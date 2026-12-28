@@ -476,7 +476,7 @@ func (s *store) settle(req CheckEditRequest, lk listenerKey, ans *CheckEdit, g g
 		}
 		for _, it := range say {
 			l.told[it.key] = true
-			if decision == DecisionBlock && blocks(it.fact.Kind) {
+			if decision == DecisionBlock && blocksFact(it.fact) {
 				l.blockedOn[it.key] = true
 			}
 			f := it.fact

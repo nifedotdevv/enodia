@@ -104,6 +104,21 @@ func TestCheckButton(t *testing.T) {
 	}
 }
 
+// A file that two agents each wrote the Button into, combined, is not one
+// Button: JavaScript refuses the second declaration.
+func TestCheckButtonDeclaredTwice(t *testing.T) {
+	js, err := os.ReadFile("testdata/landing/src/components/Button.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failsWith(t, "declared twice", map[string]string{buttonFile: string(js) + string(js)},
+		buttonFile+" declares Button more than once")
+	commented := "// function Button was here\n/* const Button = 1 */\n" + string(js)
+	if r := Check(page(t, map[string]string{buttonFile: commented})); !r.Pass {
+		t.Errorf("a Button named in comments fails: %q", r.Failures)
+	}
+}
+
 func TestCheckHardCoded(t *testing.T) {
 	css, _ := os.ReadFile("testdata/landing/src/components/Button.css")
 	failsWith(t, "colour in the Button", map[string]string{"src/components/Button.css": strings.Replace(string(css), "var(--lantern-flame)", "#fca311", 1)},

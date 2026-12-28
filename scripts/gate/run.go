@@ -151,6 +151,14 @@ func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, 
 		if err != nil {
 			return info, err
 		}
+		if worktrees {
+			// Opt in to the merge driver: the merges afterwards run it.
+			driver, err := r.enodia("install", "merge-driver")
+			r.save("install.txt", []byte(installed+driver))
+			if err != nil {
+				return info, err
+			}
+		}
 		if _, err := r.enodia("up"); err != nil {
 			return info, err
 		}
@@ -265,7 +273,7 @@ func Run(out, bin, model string, task *Task, arm string, timeout time.Duration, 
 	files, _ := git(r.repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
 	r.save("files.txt", []byte(files))
 	if worktrees {
-		r.saveJSON("integration.json", integrate(r.repo, env))
+		r.saveJSON("integration.json", integrate(r.repo, env, task.Merged))
 	}
 	r.saveJSON("check.json", task.Check(r.repo))
 	r.saveJSON("run.json", info)
