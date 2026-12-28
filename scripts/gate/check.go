@@ -53,6 +53,7 @@ type SectionResult struct {
 // ButtonResult is the shared Button: where it is defined, and who uses it.
 type ButtonResult struct {
 	Definitions []string `json:"definitions"`  // files that define a Button component
+	Redeclared  []string `json:"redeclared"`   // files that declare Button more than once
 	OtherFiles  []string `json:"other_files"`  // files named like a button besides Button.js and Button.css
 	NotImported []string `json:"not_imported"` // sections with buttons that don't import the shared one
 	OwnButtons  []string `json:"own_buttons"`  // sections that make or style a button themselves
@@ -67,6 +68,7 @@ const buttonFile = "src/components/Button.js"
 var (
 	defineButton = regexp.MustCompile(`\bfunction\s+Button\b|\b(const|let|var)\s+Button\s*=|\bclass\s+Button\b`)
 	importButton = regexp.MustCompile(`import\s*(\{[^}]*\bButton\b[^}]*\}|Button)\s*from\s*["']\.\./components/Button\.js["']`)
+	lineComment  = regexp.MustCompile(`(?m)^\s*//.*$`)
 	ownButton    = regexp.MustCompile(`(?i)<button\b|createElement\(\s*["']button["']|(^|[\s,}])button\s*\{`)
 )
 
@@ -97,6 +99,10 @@ func checkButton(dir string) ButtonResult {
 		if ext == ".js" || ext == ".mjs" || ext == ".html" {
 			if data, err := os.ReadFile(filepath.Join(dir, rel)); err == nil && defineButton.Match(data) {
 				b.Definitions = append(b.Definitions, rel)
+				code := lineComment.ReplaceAll(comment.ReplaceAll(data, nil), nil)
+				if len(defineButton.FindAll(code, -1)) > 1 {
+					b.Redeclared = append(b.Redeclared, rel)
+				}
 			}
 		}
 		if strings.Contains(strings.ToLower(filepath.Base(rel)), "button") && rel != buttonFile && rel != "src/components/Button.css" {
@@ -163,6 +169,9 @@ func Check(dir string) Result {
 		r.fail("%d files define a Button component: %s", len(b.Definitions), strings.Join(b.Definitions, ", "))
 	case b.Definitions[0] != buttonFile:
 		r.fail("the Button component is in %s, not %s", b.Definitions[0], buttonFile)
+	}
+	for _, f := range r.Button.Redeclared {
+		r.fail("%s declares Button more than once", f)
 	}
 	for _, f := range r.Button.OtherFiles {
 		r.fail("%s looks like a second button component", f)
