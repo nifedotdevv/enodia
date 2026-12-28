@@ -244,6 +244,13 @@ const travelers = bodies.map((body, k) => ({ ...body, start: (256 + step * k) % 
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* The commit dot is solid, so it stays crisp while the chip moves. */
+  .snap svg circle {
+    fill: #8f9fd8;
+  }
+  .traveler[data-alert='true'] .snap svg circle {
+    fill: var(--amber-ink);
+  }
   .traveler[data-alert='true'] .snap {
     border-color: rgb(243 128 92 / 0.8);
     color: #fff;
