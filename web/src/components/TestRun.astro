@@ -62,7 +62,7 @@ const events = [
   }
   .moment {
     display: flex;
-    min-height: 260px;
+    min-height: 220px;
     flex-direction: column;
     align-items: flex-start;
     padding: 24px;
@@ -70,9 +70,6 @@ const events = [
     border: 1px solid var(--rule);
     background: var(--surface);
   }
-  .moment-2 { transform: translateY(32px); }
-  .moment-3 { transform: translateY(64px); }
-  .moment-4 { transform: translateY(96px); }
   .time {
     color: var(--ink);
     font-size: clamp(30px, 3.2vw, 40px);
@@ -116,7 +113,7 @@ const events = [
   .source {
     max-width: var(--measure);
     margin-inline: auto;
-    margin-top: 132px;
+    margin-top: 32px;
     color: var(--ink-faint);
     font-size: 12px;
     line-height: 1.5;
@@ -131,16 +128,6 @@ const events = [
       grid-template-columns: repeat(2, minmax(0, 1fr));
       row-gap: 16px;
     }
-    .moment-2,
-    .moment-3,
-    .moment-4 {
-      transform: none;
-    }
-    .moment:nth-child(2) { transform: translateY(24px); }
-    .moment:nth-child(4) { transform: translateY(24px); }
-    .source {
-      margin-top: 48px;
-    }
   }
   @media (max-width: 560px) {
     .impact {
@@ -151,14 +138,10 @@ const events = [
       max-width: 360px;
       margin: 40px auto 0;
     }
-    .moment,
-    .moment:nth-child(2),
-    .moment:nth-child(4) {
-      min-height: 210px;
-      transform: none;
+    .moment {
+      min-height: 200px;
     }
     .source {
-      margin-top: 32px;
       text-align: left;
     }
   }
